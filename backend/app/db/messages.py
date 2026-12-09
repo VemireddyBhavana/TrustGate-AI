@@ -1,5 +1,7 @@
 from asyncio import Lock
+from dataclasses import dataclass
 from datetime import timedelta
+from typing import Literal
 
 from bson import ObjectId
 
@@ -48,7 +50,7 @@ FINANCIAL_INCIDENT_SCHEMA = schema(
     },
     optional=("source_incident_id",),
 )
-MESSAGE_VALIDATORS["incidents"] = {
+PHASE5_INCIDENT_VALIDATOR = {
     "$jsonSchema": {
         "oneOf": [
             PHASE4_INCIDENT_VALIDATOR["$jsonSchema"],
@@ -56,6 +58,36 @@ MESSAGE_VALIDATORS["incidents"] = {
         ]
     }
 }
+audio_schema = schema(
+    {
+        **COMMON,
+        "kind": {"enum": ["audio"]},
+        "status": {"enum": ["completed"]},
+        "updated_at": DATE,
+        "eligibility_cutoff_at": DATE,
+        "source": {"enum": ["audio"]},
+        "is_demo_seed": {"enum": [False]},
+        "analysis_id": OID,
+        "preview": STRING,
+        "indicator_count": INT,
+    }
+)
+MESSAGE_VALIDATORS["incidents"] = {
+    "$jsonSchema": {
+        "oneOf": [*PHASE5_INCIDENT_VALIDATOR["$jsonSchema"]["oneOf"], audio_schema["$jsonSchema"]]
+    }
+}
+SourceKind = Literal["message", "audio"]
+
+
+@dataclass(frozen=True)
+class IncidentEvidence:
+    kind: SourceKind
+    source: str
+    result: dict
+    preview: str
+    indicator_count: int
+    rules_version: str
 
 
 class MessageStore:
@@ -75,7 +107,6 @@ class MessageStore:
                     self.auth.database,
                     f"{self.auth.prefix}{name}",
                     validator,
-                    legacy=PHASE4_INCIDENT_VALIDATOR if name == "incidents" else None,
                 )
             await self.incidents.create_index(
                 [("owner_id", 1), ("created_at", -1), ("_id", -1)], name="owner_incidents"
@@ -95,7 +126,7 @@ class MessageStore:
                 )
             self.initialized = True
 
-    async def persist(self, identity, source, result, preview, correlation):
+    async def persist(self, identity, evidence: IncidentEvidence, correlation):
         owner = identity.user["_id"]
         instant = now_utc()
         now = instant.replace(microsecond=instant.microsecond // 1_000 * 1_000)
@@ -109,23 +140,23 @@ class MessageStore:
         incident = {
             **common,
             "_id": iid,
-            "kind": "message",
+            "kind": evidence.kind,
             "status": "completed",
             "updated_at": now,
             "eligibility_cutoff_at": now,
-            "source": source,
+            "source": evidence.source,
             "is_demo_seed": False,
             "analysis_id": aid,
-            "preview": preview,
-            "indicator_count": len(result.signals),
+            "preview": evidence.preview,
+            "indicator_count": evidence.indicator_count,
         }
         analysis = {
             **common,
             "_id": aid,
             "incident_id": iid,
             "result_version": 1,
-            "ruleset_version": result.rulesetVersion,
-            "result": result.model_dump(),
+            "ruleset_version": evidence.rules_version,
+            "result": evidence.result,
         }
 
         async def save(tx):
@@ -143,7 +174,7 @@ class MessageStore:
             await self.incidents.insert_one(incident, session=tx)
             await self.results.insert_one(analysis, session=tx)
             await self.auth.audit(
-                "message_analyzed",
+                f"{evidence.kind}_analyzed",
                 correlation,
                 owner=owner,
                 target=iid,
@@ -154,8 +185,10 @@ class MessageStore:
 
         return (incident, analysis) if await self.auth.transaction(save) else None
 
-    async def list_owned(self, identity, limit, before):
-        query = identity.owned({"kind": "message", "purge_at": {"$gt": now_utc()}})
+    async def list_owned(self, identity, limit, before, kind: SourceKind | None = None):
+        query = identity.owned(
+            {"kind": kind or {"$in": ["message", "audio"]}, "purge_at": {"$gt": now_utc()}}
+        )
         if before:
             stamp, iid = before
             query["$or"] = [
@@ -172,7 +205,7 @@ class MessageStore:
     async def get_owned(self, identity, iid, tx=None):
         visible = {"purge_at": {"$gt": now_utc()}}
         incident = await self.incidents.find_one(
-            identity.owned(visible | {"_id": iid, "kind": "message"}),
+            identity.owned(visible | {"_id": iid, "kind": {"$in": ["message", "audio"]}}),
             session=tx,
         )
         if incident is None:

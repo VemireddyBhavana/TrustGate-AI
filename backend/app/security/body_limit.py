@@ -21,6 +21,7 @@ class AuthRequestLimits:
             f"{prefix}/simulated-transactions",
         }
         self.messages = f"{prefix}/analysis/messages"
+        self.audio = f"{prefix}/analysis/audio"
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not (
@@ -35,6 +36,10 @@ class AuthRequestLimits:
                 headers["Cache-Control"] = "no-store"
             await send(message)
 
+        if scope["method"] == "POST" and scope["path"] == self.audio:
+            # The authenticated audio route streams and caps multipart bytes itself.
+            await self.app(scope, receive, private_response)
+            return
         if scope["method"] in {"POST", "PATCH", "DELETE"}:
             limit = 32_768 if scope["path"].rstrip("/") == self.messages else 8192
             body = bytearray()

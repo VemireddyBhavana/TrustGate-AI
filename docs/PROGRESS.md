@@ -161,9 +161,9 @@ Proposed commit message `feat: add simulation-only financial and beneficiary ris
 - [x] Audits, lint, production build, diagrams and the updated contracts.
 - [x] Simulator state is limited to review and cancellation in Phase 5.
 
-## Next checkpoint after Phase 6 approval
+## Phase 6 local checkpoint
 
-Phase 6 is planned for consented audio intake, secure media handling, transcription evaluation, and a separately gated synthetic-audio experiment. The assigned Phase 6 brief and explicit owner approval determine when to start. [Project plan](PROJECT_PLAN.md)
+The mandatory audio MVP passed its acceptance checks on `feature/phase-6-audio`, based on published Phase 5 commit `2f12eac`. It adds bounded WAV upload, local transcription, exact acoustic measurements, redacted audio incidents and simulated financial integration. All 152 tests passed, and Chrome verified real persistence, owner isolation, recovery and the spoken-credential restriction. The measured Hindi and Telugu results have material limitations. Experimental synthetic-voice classification is unavailable. See the [Phase 6 report](PHASE_6_PROGRESS.md) and [Phase 7 audio integration contract](PHASE_6_AUDIO_CONTRACT.md).
 
 ## Change history
 
@@ -174,3 +174,4 @@ Phase 6 is planned for consented audio intake, secure media handling, transcript
 | 2026-12-09 | Implemented and verified Phase 3 authentication against the local replica set and Chrome. |
 | 2026-12-09 | Trained and evaluated the Phase 4 SMS spam model and verified message analysis and incident history in Chrome. |
 | 2026-12-09 | Implemented and exercised Phase 5 financial assessment, owner-scoped beneficiaries and simulated request history. |
+| 2026-12-09 | Verified Phase 6 local audio intake, transcription, feature extraction and MongoDB persistence on the dedicated branch. |

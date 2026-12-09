@@ -3,14 +3,14 @@ from bson import ObjectId
 
 from app.analysis.scanner import Scanner
 from app.core.errors import ApiError
-from app.db.messages import MessageStore
+from app.db.messages import IncidentEvidence, MessageStore
 from app.security.pagination import cursor_for, decode_cursor
 
 
 def public_incident(incident, analysis=None):
     payload = {
         "id": str(incident["_id"]),
-        "kind": "message",
+        "kind": incident["kind"],
         "status": incident["status"],
         "source": incident["source"],
         "createdAt": incident["created_at"].isoformat().replace("+00:00", "Z"),
@@ -56,22 +56,22 @@ class MessageService:
             self.slots.release()
         # Save a bounded extracted cue and omit the free-form submitted text.
         preview = result.signals[0].evidence if result.signals else "No evidence excerpt stored"
-        pair = await self.store.persist(owner, message.source, result, preview, request_id)
+        evidence = IncidentEvidence(
+            "message",
+            message.source,
+            result.model_dump(),
+            preview,
+            len(result.signals),
+            result.rulesetVersion,
+        )
+        pair = await self.store.persist(owner, evidence, request_id)
         if pair is None:
             raise ApiError(
                 401, "authentication_required", "Sign in to continue.", correlation=request_id
             )
         return public_incident(*pair)
 
-    def cursor(self, identity, row):
-        return cursor_for(self.auth.tokens, "incident_cursor", identity.user["_id"], row)
-
-    def parse_cursor(self, identity, cursor, request_id):
-        return decode_cursor(
-            self.auth.tokens, "incident_cursor", identity.user["_id"], cursor, request_id
-        )
-
-    async def list(self, owner, request_id, limit, cursor):
+    async def list(self, owner, request_id, limit, cursor, kind=None):
         await self.auth.throttle(
             "message_read",
             "owner",
@@ -79,11 +79,15 @@ class MessageService:
             self.auth.settings.scam_read_limit,
             request_id,
         )
-        before = self.parse_cursor(owner, cursor, request_id) if cursor else None
-        rows = await self.store.list_owned(owner, limit, before)
+        oid = owner.user["_id"]
+        scope = f"incident_cursor:{kind}" if kind else "incident_cursor"
+        before = decode_cursor(self.auth.tokens, scope, oid, cursor, request_id) if cursor else None
+        rows = await self.store.list_owned(owner, limit, before, kind)
         return {
             "items": [public_incident(item) for item in rows[:limit]],
-            "nextCursor": self.cursor(owner, rows[limit - 1]) if len(rows) > limit else None,
+            "nextCursor": cursor_for(self.auth.tokens, scope, oid, rows[limit - 1])
+            if len(rows) > limit
+            else None,
         }
 
     async def detail(self, owner, request_id, iid):

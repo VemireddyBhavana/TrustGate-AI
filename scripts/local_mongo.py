@@ -250,12 +250,20 @@ async def migrate_project_validators(database) -> None:
     sys.path.insert(0, str(ROOT / "backend"))
     try:
         from app.db.auth import LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR, VALIDATORS
-        from app.db.messages import MESSAGE_VALIDATORS, PHASE4_INCIDENT_VALIDATOR
+        from app.db.messages import (
+            MESSAGE_VALIDATORS,
+            PHASE4_INCIDENT_VALIDATOR,
+            PHASE5_INCIDENT_VALIDATOR,
+        )
     finally:
         sys.path.pop(0)
     migrations = (
         ("audit_logs", (LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR), VALIDATORS["audit_logs"]),
-        ("incidents", (PHASE4_INCIDENT_VALIDATOR,), MESSAGE_VALIDATORS["incidents"]),
+        (
+            "incidents",
+            (PHASE4_INCIDENT_VALIDATOR, PHASE5_INCIDENT_VALIDATOR),
+            MESSAGE_VALIDATORS["incidents"],
+        ),
     )
     for name, prior, current in migrations:
         info = await database.command("listCollections", filter={"name": name})

@@ -69,7 +69,7 @@ class Scanner:
             "interpretation": SCORE_NOTE,
         }
 
-    def analyze(self, message: MessageInput) -> TextResult:
+    def analyze(self, message: MessageInput, *, classify_sms: bool = True) -> TextResult:
         text = message.text
         language = detect_language(text, message.languageHint)
         findings, context = rule_findings(text)
@@ -94,7 +94,14 @@ class Scanner:
         financial = "financial_intent" in codes
         credential = "credential_request" in codes
         amounts, ambiguous = extract_amounts(text, financial)
-        model = self.classify(text, language.code)
+        model = (
+            self.classify(text, language.code)
+            if classify_sms
+            else {
+                "status": "not_evaluated",
+                "interpretation": "SMS model coverage does not include speech transcripts.",
+            }
+        )
         limits = ["Text cues cannot verify a sender or establish that a message is safe."]
         if language.coverage == "limited":
             limits.append(

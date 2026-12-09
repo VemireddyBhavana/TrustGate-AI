@@ -128,6 +128,7 @@ body { min-width: 320px; }
 .finance-summary dt { color: #adbbb9; font-size: .9rem; }
 .finance-summary dd { margin: .15rem 0 0; }
 .snapshot-digest { overflow-wrap: anywhere; font: .85rem ui-monospace, monospace; }
+.local-audio-preview { max-width: 100%; width: 100%; }
 .finance-container a { color: #a9e6bc; text-decoration: underline; }
 .secondary-action { color: #a9e6bc; border: 1px solid #718780; border-radius: 8px; padding: .45rem .7rem; width: fit-content; }
 .secondary-action:disabled { opacity: .55; }

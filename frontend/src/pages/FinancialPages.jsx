@@ -111,7 +111,8 @@ export function FinancialPage() {
   const selectedOutsideList = recipient && recipient !== 'new' && recipients.data
     && !recipients.data.items.some((item) => item.id === recipient)
   const carriedRecipient = usePrivateRead(selectedOutsideList ? `/beneficiaries/${encodeURIComponent(recipient)}` : null)
-  const candidates = detail.data?.latestAnalysis?.amounts ?? []
+  const linkedAnalysis = detail.data?.kind === 'audio' ? detail.data.latestAnalysis.textAnalysis : detail.data?.latestAnalysis
+  const candidates = linkedAnalysis?.amounts ?? []
 
   function invalidate() { setAssessment(null); setRecord(null); setError(null); key.current = null }
 
@@ -160,7 +161,7 @@ export function FinancialPage() {
           invalidate()
         }}>
           <fieldset className="account-form" disabled={busy}>
-            <label>Linked message<select value={source} onChange={(event) => { setSource(event.target.value); setConfirmed(false) }}>
+            <label>Linked incident<select value={source} onChange={(event) => { setSource(event.target.value); setConfirmed(false) }}>
               <option value="">Continue without a linked message</option>
               {source && !incidents.data?.items.some((item) => item.id === source) && <option value={source}>Selected saved incident</option>}
               {incidents.data?.items.map((item) => <option key={item.id} value={item.id}>{item.preview} · {new Date(item.createdAt).toLocaleDateString()}</option>)}
@@ -170,11 +171,11 @@ export function FinancialPage() {
             {source && detail.loading && <p role="status">Loading linked message…</p>}
             {source && detail.error && <ErrorNotice error={detail.error} />}
             {detail.data && <div className="result-section">
-              <p>Saved findings {detail.data.latestAnalysis.signals.map((item) => item.title).join(', ') || 'None recorded'}</p>
+              <p>Saved findings {linkedAnalysis?.signals.map((item) => item.title).join(', ') || 'None recorded'}</p>
               {candidates.map((item) => <button className="secondary-action" type="button" key={item.amountMinor} onClick={() => {
                 setAmount(decimalAmount(item.amountMinor)); setConfirmed(false); invalidate()
               }}>Use extracted {money(item.amountMinor)}</button>)}
-              {detail.data.latestAnalysis.amountAmbiguous && <p>Choose or enter the intended amount.</p>}
+              {linkedAnalysis?.amountAmbiguous && <p>Choose or enter the intended amount.</p>}
             </div>}
             <label>Beneficiary<select value={recipient} required onChange={(event) => { setRecipient(event.target.value); setConfirmed(false) }}>
               <option value="">Select a simulator recipient</option><option value="new">Enter a new simulator recipient</option>
