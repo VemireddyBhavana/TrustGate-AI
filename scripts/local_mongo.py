@@ -1,0 +1,359 @@
+"""Start or stop a disposable Windows localhost replica set for this workspace."""
+
+import argparse
+import asyncio
+import json
+import msvcrt
+import secrets
+import shutil
+import socket
+import subprocess
+from contextlib import contextmanager, suppress
+from pathlib import Path
+
+from pymongo import AsyncMongoClient
+from pymongo.errors import AutoReconnect, OperationFailure, PyMongoError
+
+ROOT = Path(__file__).resolve().parent.parent
+LOCAL = ROOT / ".local" / "mongo"
+RUNTIMES = ROOT / ".local" / "runtime"
+CA = LOCAL / "ca.pem"
+SERVER_PEM = LOCAL / "server.pem"
+STATE = LOCAL / "bootstrap.json"
+APP_ENV = LOCAL / "client.env"
+HOST = "localhost"
+PORT = 27028
+REPLICA = "trustgate-dev"
+DATABASE = "trustgate_ai_dev"
+ADMIN_USER = "trustgate_local_admin"
+APP_USER = "trustgate_local_app"
+
+
+def private_directory() -> None:
+    LOCAL.mkdir(parents=True, exist_ok=True)
+    user = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"], text=True)
+    sid = user.strip().rsplit(",", 1)[-1].strip('"')
+    if not sid.startswith("S-1-"):
+        raise RuntimeError("Could not identify the current Windows user to protect local keys.")
+    subprocess.run(
+        [
+            "icacls.exe",
+            str(LOCAL),
+            "/inheritance:r",
+            "/grant:r",
+            f"*{sid}:(OI)(CI)F",
+            "*S-1-5-18:(OI)(CI)F",
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def write_private(path: Path, value: str) -> None:
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(value, encoding="utf-8")
+    temporary.replace(path)
+
+
+@contextmanager
+def workspace_lock():
+    with (LOCAL / "launcher.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise RuntimeError("Another workspace MongoDB start or stop is in progress.") from None
+        try:
+            yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def create_keys(openssl: str) -> None:
+    if SERVER_PEM.is_file() and CA.is_file():
+        return
+    extensions = LOCAL / "server.ext"
+    extensions.write_text(
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth,clientAuth\n"
+        "subjectAltName=DNS:localhost,IP:127.0.0.1\n",
+        encoding="ascii",
+    )
+    commands = [
+        [
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-sha256",
+            "-days",
+            "365",
+            "-subj",
+            "/CN=TrustGate Local MongoDB CA",
+            "-keyout",
+            "ca.key",
+            "-out",
+            "ca.pem",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+        ],
+        [
+            "req",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-subj",
+            "/CN=localhost",
+            "-keyout",
+            "server.key",
+            "-out",
+            "server.csr",
+        ],
+        [
+            "x509",
+            "-req",
+            "-in",
+            "server.csr",
+            "-CA",
+            "ca.pem",
+            "-CAkey",
+            "ca.key",
+            "-CAcreateserial",
+            "-sha256",
+            "-days",
+            "365",
+            "-extfile",
+            "server.ext",
+            "-out",
+            "server.crt",
+        ],
+    ]
+    for command in commands:
+        subprocess.run([openssl, *command], cwd=LOCAL, check=True, capture_output=True)
+    server_certificate = (LOCAL / "server.crt").read_text(encoding="ascii")
+    server_key = (LOCAL / "server.key").read_text(encoding="ascii")
+    write_private(SERVER_PEM, server_certificate + server_key)
+
+
+def find_mongod(explicit_path: str | None) -> str:
+    if explicit_path:
+        resolved = Path(explicit_path).expanduser().resolve(strict=True)
+        if resolved.name.lower() != "mongod.exe" or not resolved.is_file():
+            raise RuntimeError("The selected executable must be mongod.exe.")
+        return str(resolved)
+    portable = sorted(RUNTIMES.glob("mongodb-win*/bin/mongod.exe"), reverse=True)
+    executable = str(portable[0]) if portable else shutil.which("mongod.exe")
+    if not executable:
+        raise RuntimeError(
+            "MongoDB is unavailable. Supply a project-local or installed mongod.exe."
+        )
+    return executable
+
+
+def find_openssl() -> str:
+    on_path = shutil.which("openssl.exe")
+    if on_path:
+        return on_path
+    git_ssl = Path(r"C:\Program Files\Git\mingw64\bin\openssl.exe")
+    if git_ssl.is_file():
+        return str(git_ssl)
+    raise RuntimeError("OpenSSL is unavailable. Install Git for Windows or make OpenSSL available.")
+
+
+def read_credentials() -> dict[str, str]:
+    return json.loads(STATE.read_text(encoding="utf-8"))
+
+
+def open_client(username: str | None = None, password: str | None = None, db: str = "admin"):
+    return AsyncMongoClient(
+        HOST,
+        PORT,
+        directConnection=True,
+        tls=True,
+        tlsCAFile=str(CA),
+        username=username,
+        password=password,
+        authSource=db,
+        serverSelectionTimeoutMS=1000,
+        timeoutMS=2500,
+    )
+
+
+def port_is_busy() -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            listener.bind(("127.0.0.1", PORT))
+        except OSError:
+            return True
+    return False
+
+
+async def wait_for_primary() -> None:
+    async with open_client() as client:
+        for _ in range(30):
+            try:
+                hello = await client.admin.command("hello")
+                break
+            except AutoReconnect:
+                await asyncio.sleep(0.25)
+        else:
+            raise RuntimeError("The workspace MongoDB did not answer with its TLS certificate.")
+        if hello.get("setName") is None:
+            await client.admin.command(
+                "replSetInitiate",
+                {"_id": REPLICA, "members": [{"_id": 0, "host": f"{HOST}:{PORT}"}]},
+            )
+        for _ in range(30):
+            hello = await client.admin.command("hello")
+            if hello.get("setName") == REPLICA and hello.get("isWritablePrimary"):
+                return
+            await asyncio.sleep(0.5)
+    raise RuntimeError("The workspace replica set did not elect a primary.")
+
+
+async def provision_users(credentials: dict[str, str]) -> None:
+    async with open_client(ADMIN_USER, credentials["admin"]) as admin:
+        try:
+            await admin.admin.command("ping")
+        except OperationFailure as error:
+            if error.code != 18:
+                raise
+            # MongoDB permits this local bootstrap only until the first user exists.
+            async with open_client() as bootstrap:
+                await bootstrap.admin.command(
+                    "createUser", ADMIN_USER, pwd=credentials["admin"], roles=["root"]
+                )
+    async with open_client(ADMIN_USER, credentials["admin"]) as admin:
+        db = admin[DATABASE]
+        users = await db.command("usersInfo", APP_USER)
+        if not users["users"]:
+            await db.command("createUser", APP_USER, pwd=credentials["app"], roles=["readWrite"])
+    async with open_client(APP_USER, credentials["app"], DATABASE) as app:
+        await app[DATABASE].command("listCollections", nameOnly=True)
+    uri = f"mongodb://{APP_USER}:{credentials['app']}@{HOST}:{PORT}/?authSource={DATABASE}&replicaSet={REPLICA}"
+    write_private(
+        APP_ENV,
+        f'MONGODB_URI="{uri}"\nMONGODB_DATABASE={DATABASE}\nMONGODB_TLS_CA_FILE="{CA.as_posix()}"\n',
+    )
+
+
+async def start(mongod: str | None) -> None:
+    if port_is_busy():
+        if not STATE.is_file() or not CA.is_file():
+            raise RuntimeError("MongoDB port 27028 is in use by an unrecognized process.")
+        credentials = read_credentials()
+        async with open_client(ADMIN_USER, credentials["admin"]) as admin:
+            hello = await admin.admin.command("hello")
+        if hello.get("setName") != REPLICA:
+            raise RuntimeError("Port 27028 is in use by another replica set.")
+        await provision_users(credentials)
+        print("Workspace MongoDB is already running.")
+        return
+
+    mongod_path = find_mongod(mongod)
+    if not STATE.is_file():
+        write_private(
+            STATE,
+            json.dumps({"admin": secrets.token_urlsafe(32), "app": secrets.token_urlsafe(32)}),
+        )
+    credentials = read_credentials()
+    keyfile = LOCAL / "replica.key"
+    if not keyfile.is_file():
+        write_private(keyfile, secrets.token_urlsafe(64).replace("_", "/").replace("-", "+"))
+    if not SERVER_PEM.is_file() or not CA.is_file():
+        create_keys(find_openssl())
+    data = LOCAL / "data"
+    data.mkdir(exist_ok=True)
+    process = subprocess.Popen(
+        [
+            mongod_path,
+            "--dbpath",
+            str(data),
+            "--bind_ip",
+            "127.0.0.1",
+            "--port",
+            str(PORT),
+            "--replSet",
+            REPLICA,
+            "--keyFile",
+            str(keyfile),
+            "--tlsMode",
+            "requireTLS",
+            "--tlsCertificateKeyFile",
+            str(SERVER_PEM),
+            "--tlsCAFile",
+            str(CA),
+            "--tlsAllowConnectionsWithoutCertificates",
+            "--wiredTigerCacheSizeGB",
+            "0.25",
+            "--logpath",
+            str(LOCAL / "mongod.log"),
+            "--logappend",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    try:
+        await wait_for_primary()
+        await provision_users(credentials)
+    except BaseException:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+        raise
+    print("Workspace MongoDB is running at localhost:27028 with TLS and authentication.")
+
+
+async def stop() -> None:
+    if not port_is_busy():
+        print("Workspace MongoDB is already stopped.")
+        return
+    if not STATE.is_file() or not CA.is_file():
+        raise RuntimeError("Cannot identify a workspace MongoDB instance to stop.")
+    async with open_client(ADMIN_USER, read_credentials()["admin"]) as admin:
+        hello = await admin.admin.command("hello")
+        if hello.get("setName") != REPLICA:
+            raise RuntimeError("Cannot stop a replica set belonging to another application.")
+        with suppress(AutoReconnect):
+            await admin.admin.command("shutdown", force=True, timeoutSecs=3)
+    for _ in range(40):
+        try:
+            with socket.create_connection(("127.0.0.1", PORT), timeout=0.25):
+                pass
+        except OSError:
+            print("Workspace MongoDB stopped. Development data was retained.")
+            return
+        await asyncio.sleep(0.25)
+    raise RuntimeError("MongoDB has not confirmed shutdown. Check the local log.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["start", "stop"])
+    parser.add_argument("--mongod")
+    args = parser.parse_args()
+    try:
+        if args.action == "start":
+            private_directory()
+        if LOCAL.is_dir():
+            with workspace_lock():
+                asyncio.run(start(args.mongod) if args.action == "start" else stop())
+        else:
+            asyncio.run(stop())
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from None
+    except (OSError, PyMongoError, subprocess.SubprocessError) as error:
+        raise SystemExit(
+            f"Local MongoDB setup failed ({type(error).__name__}). Check .local/mongo/mongod.log."
+        ) from None
+
+
+if __name__ == "__main__":
+    main()

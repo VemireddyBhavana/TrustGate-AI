@@ -1,0 +1,130 @@
+# Database design
+
+Eight planned MongoDB collections support the MVP and optional analysis. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use signed BSON `int64` minor units for INR, bounded by API policy. `?` denotes an optional field. Fields without a `?` are required. Types include `enum`, nullable types, and bounded typed embedded records. All example documents are synthetic illustrations.
+
+## Conventions and access
+
+- The API validates allowlisted fields with Pydantic and complementary MongoDB JSON Schema. Write BSON with fixed types, known enums, bounded sizes, and `schema_version:int`. The data layer checks ownership and referenced records, since MongoDB does not enforce cross-collection references. Reject unsolicited sorting, update operators, and filters from clients.
+- Public IDs are serialized as opaque strings. All domain collections use `owner_id`, derived from the session or the matched capability. The repository predicates include owner on all user-facing operations. Token digests serve a narrowly scoped public lookup. Components handling audit, analysis and delivery use scoped privileges. Technical identifiers can still be private and stay out of public output.
+- Classify data as **restricted** (credentials, session material, keys, contact channels), **private** (personal profiles, incidents, payment details, audit identifiers), or **operational** (schema and job/status metadata). Encrypt restricted contact destinations with authenticated encryption and store a key ID and a keyed normalized-address lookup digest. Keys stay outside the DB. Only the auth and profile services can access the account email. Use TLS in transit and encryption at rest. Never store raw user passwords, OTP or banking credential values, source messages, or full transcripts. Keep media in private staging only.
+- Times such as `expires_at` are checked against server UTC in the transition itself. TTL indexes use `purge_at` and may delete later, so TTL does not control eligibility. Use short database transactions on a replica set for authorization fences, state changes and audit. Idempotency keys are stored as digests with request fingerprints and associated with the resource. [MongoDB TTL behavior](https://www.mongodb.com/docs/manual/core/index-ttl/) · [MongoDB transactions](https://www.mongodb.com/docs/manual/core/transactions/)
+
+## users
+
+Account, private profile, and bounded embedded session records. The owner can view and change allowed profile fields or request deletion. The auth service alone accesses password hashes and session secrets.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `email_normalized`, `password_hash` | ObjectId, bounded canonical email string, Argon2id encoded string. Preserve local-part semantics under the documented demo normalization policy. |
+| `display_name`, `locale`, `status` | Display name up to 80 characters, locale `en`, `hi`, `te`, and status `active` or `deleting`. |
+| `auth_version`, `guard_version`, `created_at`, `updated_at`, `delete_requested_at?`, `schema_version` | Nonnegative counters, UTC dates, and schema version. Version checks and a conditional guard write fence critical owner changes against session revocation/deletion. |
+| `sessions` | Array of ≤5 live session records with `sid`, `refresh_digest`, `refresh_key_id`, `csrf_digest`, `expires_at`, `created_at`, `last_reauth_at?`, and `generation`. The current digest is replaced atomically by refresh. Clean expired or revoked sessions in service logic. |
+
+Unique `email_normalized`. Index `status, delete_requested_at` for purge jobs. Private profile and restricted auth material. Keep an active account until owner deletion. Remove sessions on logout or expiry and delete owned data as described below.
+
+## trusted_contacts
+
+Owner's channel enrollment and consent history. A future invitation references this immutable destination. The owner sees a masked address. The delivery service decrypts only the destination for the current send.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `owner_id`, `display_name`, `channel` | ObjectId references, bounded safe display alias and `demo` or approved `email`. |
+| `destination_encrypted`, `destination_key_id`, `destination_digest`, `destination_hint` | Authenticated cipher envelope, key lookup, keyed canonical digest and masked hint. Destination value remains immutable. |
+| `status`, `consented_at?`, `activated_at?`, `revoked_at?`, `consent_version?` | `pending`, `active`, or `revoked` with UTC lifecycle dates. Require explicit consent on activation. Pending enrollment never qualifies. |
+| `created_at`, `contact_version`, `guard_version`, `replaces_id?`, `purge_at?`, `schema_version` | UTC dates, integer version/fence, optional prior contact reference. |
+
+Partial unique `(owner_id, channel, destination_digest)` while pending or active. Index `(owner_id, status, created_at)` and TTL on `purge_at` when eligible. Restricted address, private consent record. Revoke abandoned pending enrollment at expiry, and purge revoked contacts within 30 days after revocation once open references are inactive. Preserve only audit event facts after deletion.
+
+## incidents
+
+Owner's analysis case with analysis kind, state, and eligibility cutoff. Optional media job fields support staging, claims and cleanup. The optional source is an earlier owner-owned scan, used for copied structured signals.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `owner_id`, `kind`, `status` | IDs, `message`, `financial`, `audio`, or `video`. Valid statuses are `queued`, `processing`, `completed`, or `failed`. Synchronous scans commit completed records. |
+| `source_incident_id?`, `eligibility_cutoff_at`, `created_at`, `updated_at`, `purge_at`, `schema_version` | UTC dates and optional source reference. Cutoff is earliest associated incident time. |
+| `job?`, `failure_code?`, `is_demo_seed` | Optional job with generated blob reference, consent timestamp, byte count, claim/lease, bounded attempts and cleanup deadline. An allowlisted failure code is optional and the boolean seed indicator is required. |
+
+Index `(owner_id, created_at desc, _id desc)`, `(owner_id, kind, status, created_at desc)`, and queue index on `(status, job.lease_until)`. Scheduled cascade cleanup uses the `purge_at` index. Private. Keep structured incident details for 90 days and delete dependent analysis and transaction records in the retention process. Stage raw media for the job only, never past its 24-hour storage deadline.
+
+## analysis_results
+
+Versioned machine or rule observations and explanation metadata for an incident. The owner receives the sanitized result. The API owns aggregates and may accept typed worker observations only.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `owner_id`, `incident_id`, `result_version`, `ruleset_version` | Owner and incident references, positive integer sequence, and bounded version string. |
+| `score`, `band`, `coverage`, `checks`, `signals` | Score `int\|null` from 0–100. Band `low`, `medium`, `high` or null. Coverage `usable` or `limited`. Use bounded arrays of allowlisted `{code,status,reason_code}` and `{code,source,weight,reason_code}`. Check statuses `detected`, `clear`, `missing`, `unavailable` or `inconclusive`. |
+| `language`, `created_at`, `schema_version`, `extraction?`, `payment?`, `models?` | Code `en`, `te`, `hi`, `mixed`, or `unknown`, plus creation date and schema version. Extraction holds an optional candidate INR amount in minor units and an ambiguity flag, without a source excerpt. Payment subrecord holds user-reviewed beneficiary ID and alias, `INR`, and amount in minor units. Model records hold pinned artifact IDs, typed availability and optional indicators, separately from `rules-v1`. |
+
+Unique `(incident_id, result_version)`. Index `(owner_id, incident_id, result_version desc)` and `(owner_id, band, created_at)` for history/statistics. Private, tied to parent case's 90-day expiry. Save signal reasons and financial details required for the demo without storing input excerpts or sensitive content.
+
+## beneficiaries
+
+Stable simulated beneficiary identifiers and safe aliases. Familiarity is computed from completed owner simulations and cannot be set directly. The frontend may select an existing ID or submit a new alias during financial analysis.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `owner_id`, `display_alias`, `normalized_alias` | IDs and bounded (1–60 characters) simulated alias and normalized key. Reject banking/payment handles, link-shaped input, and credential-like values. Treat same normalized alias as one demo beneficiary and display this limitation. |
+| `created_at`, `last_used_at`, `schema_version` | UTC dates and schema version. Update last use on associated financial assessment. |
+
+Unique `(owner_id, normalized_alias)` and index `(owner_id, last_used_at)`. Private. Remove after 90 days without use once there are no retained references from analyses or simulations. Use server-owned IDs in the binding so a similar display name cannot substitute for the original ID.
+
+## simulated_transactions
+
+Draft, paused, or decided simulations persist through one server-side write model. Only the related owner or a bound verification callback can trigger the relevant transition.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `owner_id`, `incident_id`, `assessment_id`, `assessment_version`, `beneficiary_id` | References and positive integer version. Transaction comes from a financial incident and its immutable analysis. |
+| `beneficiary_alias`, `currency`, `amount_minor`, `snapshot_version`, `snapshot_digest` | Bounded safe alias, `INR`, amount `1`–`100000000`, digest schema version and SHA-256 digest. All snapshot fields immutable. |
+| `state`, `gate`, `state_version`, `verification_id?`, `last_reason_code` | `paused`, `ready_for_review`, `completed`, or `cancelled`. Gate `low_usable` or `verification_required`. Include an integer state version and an optional current request reference. |
+| `created_at`, `updated_at`, `assessment_valid_until`, `decided_at?`, `request_key_digest`, `request_fingerprint`, `is_demo_seed`, `schema_version` | UTC dates, scoped creation key and normalized request fingerprint digests, seed flag, and schema version. |
+
+Unique `(owner_id, incident_id)` and `(owner_id, request_key_digest)`. Index `(owner_id, state, created_at)`, `(owner_id, state, decided_at)` and `(owner_id, beneficiary_id, state, decided_at)`. Private. Delete with the parent incident after 90 days. Preserve a redacted audit summary separately until audit expiry. Guard final review with current policy, immutable snapshot, applicable confirmation and state. The resulting transaction is a simulation record.
+
+## verification_requests
+
+Contact enrollment proof or bound incident review request, including queued delivery and token state. Only the owner sees owner-facing status. A matched live capability can read or act on a minimal preview.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `owner_id`, `contact_id`, `purpose`, `contact_version` | ObjectId references, `enrollment` or `incident`, and recorded contact configuration version. |
+| `incident_id?`, `transaction_id?`, `snapshot_digest?` | Required for incident purpose and absent for enrollment. Referenced snapshot stays immutable. |
+| `status`, `delivery`, `token_digest?`, `token_key_id?`, `expires_at`, `consumed_at?` | Status `pending`, `confirmed`, `denied`, `expired`, or `revoked`. Delivery record has `queued`, `attempting`, `sent`, `failed`, or `unknown`, with optional lease date and sanitized provider reference. Store only a purpose-bound HMAC digest of the secret. Clear it at termination. Enrollment or incident expiry is mandatory. |
+| `created_at`, `updated_at`, `purge_at`, `request_key_digest?`, `request_fingerprint?`, `reason_code?`, `schema_version` | UTC dates, scoped idempotency digests for incident creation, bounded reason and schema version. |
+
+Partial unique `token_digest` where present, one pending request per transaction, one pending enrollment per contact, and unique `(owner_id, request_key_digest)` for incident starts. Index `(owner_id, status, created_at)`, `(transaction_id, created_at)` and delivery work status/lease. TTL `purge_at` 90 days from creation. Restricted digests, private metadata. Enforce status and expiry in every token lookup and write. Keep terminal outcome available after token deletion via owner history. Transaction and account purges revoke pending invitations and delete dependent request records before deleting their associated private data.
+
+## audit_logs
+
+Append-only security and workflow events during their retention period. Central writing service and retention operations have separate privileges. Incidents may expose a minimized owner audit timeline, while operator views use redacted event data.
+
+| Field | Type and validation |
+| --- | --- |
+| `_id`, `owner_id?`, `actor_type`, `actor_ref?` | IDs, enum `owner`, `contact`, `service`, `anonymous` and optional safe internal ID. Unauthenticated failures can omit owner. |
+| `event_type`, `target_type`, `target_id?`, `outcome`, `reason_code?`, `correlation_id`, `event_key` | Allowlisted event and target enums, bounded reason/outcome, opaque correlation and unique internal event key. |
+| `from_state?`, `to_state?`, `created_at`, `purge_at`, `schema_version` | Optional valid state labels and UTC dates. No arbitrary event body. |
+
+Unique `event_key` for replay-safe audit writes. Index `(owner_id, created_at desc)`, `(target_type, target_id, created_at)` and TTL `purge_at`. Private event metadata. Keep 180 days. Record minimal audit event within critical state transaction. Erase owner-linked records during account deletion. Avoid audit content or references that expose private message or token data.
+
+## Deletion and retention jobs
+
+Mark owner deletion and invalidate sessions and outstanding capabilities immediately. Target physical removal from active stores within seven days, including dependent entities, supporting output and identifiable audit events. Prevent new writes after the user becomes `deleting`. Run restart-safe jobs that delete dependent data before parent removal, and keep a deletion ledger outside restored customer datasets or equivalent restore process for reapplying deletions before reopening service. Choose environments with documented backup expiry of at most 30 days or record the gap before public use. Coordinated cleanup handles modeled relationships. Terminal audit entries can outlive individual cases during normal retention. Keep 90-day incident retention and 180-day audit as proposed demo defaults pending privacy review.
+
+## Synthetic example documents
+
+This abridged Extended JSON-style fixture illustrates references in all eight collections. It omits some bookkeeping fields for readability. Placeholder strings represent protected values, not usable passwords, digests, keys, or capabilities.
+
+```json
+{
+  "users": {"_id": {"$oid": "000000000000000000000001"}, "email_normalized": "owner@example.invalid", "password_hash": "ARGON2ID_ENCODED_PLACEHOLDER", "display_name": "Demo Owner", "locale": "en", "status": "active", "auth_version": 1, "sessions": []},
+  "trusted_contacts": {"_id": {"$oid": "000000000000000000000002"}, "owner_id": {"$oid": "000000000000000000000001"}, "display_name": "Demo Contact", "channel": "demo", "destination_hint": "d***@example.invalid", "destination_encrypted": "CIPHERTEXT_PLACEHOLDER", "destination_key_id": "DEMO_KEY_ID", "destination_digest": "LOOKUP_DIGEST_PLACEHOLDER", "status": "active", "activated_at": {"$date": "2026-12-08T09:00:00Z"}, "consented_at": {"$date": "2026-12-08T09:00:00Z"}, "contact_version": 1},
+  "incidents": {"_id": {"$oid": "000000000000000000000003"}, "owner_id": {"$oid": "000000000000000000000001"}, "kind": "financial", "status": "completed", "eligibility_cutoff_at": {"$date": "2026-12-09T10:00:00Z"}, "created_at": {"$date": "2026-12-09T10:00:00Z"}, "is_demo_seed": true},
+  "analysis_results": {"_id": {"$oid": "000000000000000000000004"}, "owner_id": {"$oid": "000000000000000000000001"}, "incident_id": {"$oid": "000000000000000000000003"}, "result_version": 1, "ruleset_version": "rules-v1", "score": 75, "band": "high", "coverage": "limited", "language": "en", "payment": {"beneficiary_id": {"$oid": "000000000000000000000006"}, "beneficiary_alias": "Demo Recipient", "currency": "INR", "amount_minor": {"$numberLong": "5000000"}}, "signals": [{"code": "transfer", "source": "financial", "weight": 20, "reason_code": "transfer_intent"}, {"code": "urgency", "source": "text", "weight": 15, "reason_code": "urgency"}, {"code": "secrecy", "source": "text", "weight": 20, "reason_code": "secrecy"}, {"code": "unfamiliar_beneficiary", "source": "financial", "weight": 20, "reason_code": "no_completed_history"}]},
+  "verification_requests": {"_id": {"$oid": "000000000000000000000005"}, "owner_id": {"$oid": "000000000000000000000001"}, "contact_id": {"$oid": "000000000000000000000002"}, "incident_id": {"$oid": "000000000000000000000003"}, "transaction_id": {"$oid": "000000000000000000000007"}, "contact_version": 1, "purpose": "incident", "snapshot_digest": "bc28d915c8738f68aa7adbd53d84caae09d9f8ea574c5d78782a24514b32743e", "status": "pending", "delivery": {"status": "queued"}, "expires_at": {"$date": "2026-12-09T10:17:00Z"}},
+  "beneficiaries": {"_id": {"$oid": "000000000000000000000006"}, "owner_id": {"$oid": "000000000000000000000001"}, "display_alias": "Demo Recipient", "normalized_alias": "demo recipient"},
+  "simulated_transactions": {"_id": {"$oid": "000000000000000000000007"}, "owner_id": {"$oid": "000000000000000000000001"}, "incident_id": {"$oid": "000000000000000000000003"}, "assessment_id": {"$oid": "000000000000000000000004"}, "assessment_version": 1, "beneficiary_id": {"$oid": "000000000000000000000006"}, "beneficiary_alias": "Demo Recipient", "currency": "INR", "amount_minor": {"$numberLong": "5000000"}, "snapshot_version": 1, "snapshot_digest": "bc28d915c8738f68aa7adbd53d84caae09d9f8ea574c5d78782a24514b32743e", "state": "paused", "gate": "verification_required", "state_version": 1, "verification_id": {"$oid": "000000000000000000000005"}, "last_reason_code": "verification_pending", "assessment_valid_until": {"$date": "2026-12-09T10:30:00Z"}, "is_demo_seed": true},
+  "audit_logs": {"_id": {"$oid": "000000000000000000000008"}, "owner_id": {"$oid": "000000000000000000000001"}, "actor_type": "owner", "event_type": "verification_requested", "target_type": "simulated_transaction", "target_id": {"$oid": "000000000000000000000007"}, "outcome": "success", "correlation_id": "DEMO-CORRELATION-1", "event_key": "DEMO-EVENT-1", "to_state": "paused", "created_at": {"$date": "2026-12-09T10:02:00Z"}}
+}
+```

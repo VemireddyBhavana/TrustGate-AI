@@ -1,0 +1,72 @@
+# TrustGate AI
+
+**Intelligent Financial Fraud Prevention and Trusted Verification System**
+
+**Stop Fraud Before Money Is Transferred.**
+
+TrustGate AI is a planned educational cybersecurity application for people deciding how to respond to suspicious financial requests. It will explain signals such as urgency, secrecy, requests for credentials, and unfamiliar recipients, then demonstrate how an independent check can interrupt the path to a payment.
+
+## The problem
+
+In a hypothetical case, a father receives a video call from someone who looks and sounds like his daughter. The caller claims an emergency, asks for ₹50,000, and urges him to keep the request secret. The father recognizes the apparent face and voice and sends the money. An independent check through a channel established before the call would give him a chance to question the request. The FTC describes this pattern and advises contacting the person using a number already known to be theirs. [FTC guidance on AI-enabled family emergency scams](https://consumer.ftc.gov/consumer-alerts/2023/03/scammers-use-ai-enhance-their-family-emergency-schemes)
+
+## Planned solution and objectives
+
+- Flag suspicious requests from pasted messages and explain manipulation, payment intent, requests for credentials, and unusual beneficiary or amount details. Inspect URL text locally without fetching it.
+- Combine those signals into a readable risk assessment with evidence coverage and a suggested next step.
+- Pause a risky simulated transfer, ask a previously enrolled contact through a separate channel, and let the user make a separate review decision after positive verification.
+- Show incident history, verification and transaction states, and a dashboard derived from stored records. Keep an audit trail of security decisions.
+- Expand coverage to English, Telugu, and Hindi, including selected transliterated variants. Add bounded audio transcription and video audio extraction when validated. Evaluate possible synthetic audio and video indicators separately.
+
+## Planned system
+
+The React interface will send requests to a FastAPI service. The service will enforce access, run a CPU-friendly text and financial analysis, store structured results in MongoDB, and control contact verification and simulated payment states. A restricted worker is planned for optional audio and video processing. The essential pause-and-verify path uses a separate demo inbox and works independently of media models and live notifications.
+
+The proposed stack is React and Vite, Tailwind CSS, React Router, Recharts, and a `fetch` wrapper. The backend uses Python, FastAPI, Uvicorn, Pydantic v2, MongoDB with PyMongo Async, signed JWT access tokens, and Argon2id. Pytest and optional Postman collections cover development checks. Optional media uses FFmpeg and a small multilingual Whisper model, with OpenCV, PyTorch, Transformers, or scikit-learn added where justified. Hosting and exact dependency versions are pending. [Architecture and compatibility review](docs/ARCHITECTURE.md)
+
+## Development status and roadmap
+
+Phase 2 adds a local React prototype and a FastAPI service with health and database readiness endpoints. The fraud-prevention features above remain planned. [Progress](docs/PROGRESS.md)
+
+1. Cybersecurity fundamentals, requirements, and system design
+2. Environment setup and project initialization
+3. Backend, database, and secure authentication
+4. Scam, social engineering, and multilingual text analysis
+5. Financial and beneficiary risk analysis
+6. Audio transcription and experimental synthetic-audio analysis
+7. Video processing and experimental synthetic-video analysis
+8. Central risk assessment and decision engine
+9. Trusted-contact verification and simulated payment prevention
+10. Frontend and security dashboard
+11. Cybersecurity testing and deployment
+12. Documentation, presentation, and final demonstration
+
+[Ten-day plan, dependencies, and acceptance criteria](docs/PROJECT_PLAN.md)
+
+## Run locally on Windows
+
+The verified project runtimes are Node.js 24.23.0 and Python 3.12.13, with Git, uv, OpenSSL from Git for Windows, and MongoDB Community 8.0.40. The project can use portable runtimes from `.local/runtime` and an isolated Python environment at `backend/.venv`. [Installation and configuration guide](docs/DEVELOPMENT_SETUP.md)
+
+From the project root, run setup and start the workspace database. The database launcher generates local credentials automatically and supplies the API with its connection settings. The component `.env.example` files show optional overrides.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Setup
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 DatabaseStart
+```
+
+Run the following in two separate PowerShell windows, both at the project root. Open `http://127.0.0.1:5173` to see live service status. The API is at `http://127.0.0.1:8000/api/v1`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Backend
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Frontend
+```
+
+Use the same script with `TestBackend`, `TestDatabase`, `TestFrontend`, `Lint`, `Build`, or `Check`. The database suite requires the running workspace replica set. Stop Vite and FastAPI with `Ctrl+C` in their terminals, then run `DatabaseStop` to preserve the local database files for the next session. [Testing and troubleshooting](docs/DEVELOPMENT_SETUP.md#check-and-test)
+
+## Limitations and responsible use
+
+- Payments are simulation records only. Use the project for education and authorized testing, with fictional or consented material. Avoid submitting real banking credentials, OTPs, or private recordings.
+- A low-risk label describes signals the system found in available evidence. Detection can miss scams, especially with unfamiliar languages, slang, or degraded media. The score is a rule-based index. Model availability and uncertainty are reported separately.
+- A familiar face or voice and a trusted contact's confirmation each provide limited evidence. Real decisions require independent checks through known channels. If asked to share a password, OTP, or banking credential, stop and contact the institution using a channel you already trust.
+
+Start with the [cybersecurity learning guide](docs/CYBERSECURITY_BASICS.md), [requirements](docs/REQUIREMENTS.md), or [threat model](docs/THREAT_MODEL.md).

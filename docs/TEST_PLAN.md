@@ -1,0 +1,52 @@
+# Test plan
+
+Phase 1 specifies test cases and expected outcomes. Application execution belongs to later phases. Use synthetic or consented inputs in a local or explicitly authorized staging environment. Use two owner accounts, a contact in a separate browser profile and inbox, a controllable clock, and a transaction-capable test MongoDB. Keep fixtures, accounts, and test environment credentials distinct from production systems. Never send real messages or perform actual transactions in the mandatory suite.
+
+## Testing layers
+
+| Layer | Approach |
+| --- | --- |
+| Unit | Pytest for rules, parsing, redaction, access predicates, state transitions, capability binding, limits, version/canonicalization and error mapping. Use table-driven fixtures and injected clock/entropy interfaces with test-only predictable data. |
+| Integration | Run FastAPI against an isolated real MongoDB replica set for indexes, ownership, TTL/effective expiry, rollback and race behavior. Stub delivery and external providers. Use sandboxed fixtures for optional media. |
+| API | Run automated contract tests for methods, schemas, required authentication, status codes, rate limits and safe output. Optionally maintain a Postman collection with synthetic inputs and credential placeholders. |
+| End to end | Use browser UI with separate owner and contact sessions and synthetic inbox. Verify accessibility and state across browser refresh. Check both user-facing behavior and database/audit facts. |
+| AI evaluation | Run a frozen, documented holdout suite, slice by language and modality, review false positives and false negatives, compare baselines and record uncertainty. [AI evaluation plan](AI_MODEL_PLAN.md) |
+
+## Test matrix
+
+Targets below are expected behaviors to verify during implementation. For negative cases use fixtures and controlled faults. Collect safe outputs without recording raw capability values or user content.
+
+| ID | Layer and focus | Expected acceptance |
+| --- | --- | --- |
+| T-01 | Unit/integration/API · account and session security | Register and log in with supported Unicode passwords. Confirm safe errors, documented hash parameters, cookie flags, JWT issuer/audience/type/expiry and session binding, and generic credential failures. Verify refresh rotation under two competing requests, stale credential rejection, reauth duration, concurrent session limit, and revocation on logout and deletion. |
+| T-02 | API/integration · owner boundaries | Owner A can read and update intended records. Owner B cannot view or act on A's incidents, contacts, registrations of verification, beneficiaries, simulations, reports, or counts. Missing and out-of-scope cases have indistinguishable error shapes. Cross-owner references fail. |
+| T-03 | API/security configuration · request validation | Missing or invalid anti-CSRF credentials, unapproved Origin and invalid input shapes are rejected. Service uses fixed query structure and text encoding, enforces size and rate limits, and serves deployment headers. Use benign marker values to assert safe handling. Verify `429` and `Retry-After`. |
+| T-04 | Unit/API · scanner and untrusted input | Rule results match cases for every manipulation and intent category, mixed intent, repeated phrases, harmless links and benign texts. Confirm URL fields remain inert, credential values and raw messages do not persist, and embedded instructions do not invoke tools or cause state changes. |
+| T-05 | Unit/integration · financial and risk rules | Check INR minor units, localized digits, grouped values, range checks and ambiguous input, common scam cues, familiarity and unfamiliarity using only completed owner history, minimum history, median rule, and exact cutoff bands. Check limited coverage and null scores. Credential cases cannot create simulations. Risk is reproducible from evidence and rule version. |
+| T-06 | Integration/API · contact enrollment and lifecycle | Pending contact cannot verify. Verify channel ownership and explicit consent, consent refusal, enrollment expiry, 24-hour boundary, cutoff from the original incident, and reauth guards. Replacement revokes the old contact while requiring renewed proof and cooling. Owner has no access to the invite secret. |
+| T-07 | Integration/API · delivery and capability targets | Owner requests delivery through the enrolled destination. Verify least-disclosure notification, positive preview, correct purpose, no GET mutation, no owner shortcut, and safe handling of failures and ambiguous sends. Check allowed explicit reissue after delivery failure and all delivery limits. |
+| T-08 | Unit/integration/API · verification token controls | Use synthetic proof fixtures for valid confirm/deny, invalid, expired, consumed, wrong-purpose, wrong-snapshot and revoked capabilities. Assert uniform invalid responses, no reusable secret in records, and at most one committed response. Correct link expiry checks work before TTL removal. |
+| T-09 | Integration · concurrent state and audit | Coordinate concurrent confirmations, confirm versus deny, duplicate creation, contact revocation, account/session revocation, repeated keys and final review. Verify write fences, idempotent retry resolution, state invariants and one audit event per committed transition. Inject a storage failure to verify rollback and a recoverable conflict to verify rechecking on retry. |
+| T-10 | Unit/integration · simulation policy | Fresh low/usable enters manual review. Medium, high, limited and unknown assessments pause. Denied, expired, unverified and stale transactions cannot complete. Confirmed exact snapshot allows review only. Missing confirmation, mismatched data, expired assessment and disabled dependencies prevent completion. Ensure cancellation is terminal and no real-payment adapter exists. |
+| T-11 | API/integration · records and privacy | Check dashboard window bounds, latest-result aggregation, filters, pagination, demo labeling and all status counts against fixture records. Verify audit completeness, safe logs and responses, account deletion, bounded retention, encrypted contact field and staged artifact handling where relevant. |
+| T-12 | Evaluation · text language and script | English policy-critical examples pass. If Hindi or Telugu is enabled, cover separately native script, selected transliteration, mixed language and a benign subset. Record sample sizes, coverage, precision, recall, F1 and failure examples. Unsupported input is explicit. |
+| T-13 | Integration/security · optional media | Exercise allowed audio/video, corrupt fixtures, bad type metadata, size and decoded duration limits, no audio, resource exhaustion by bounded load, job timeout and cleanup. Verify intended containment with benign sentinel files, restricted worker data/egress, and rejection of external paths and additional streams. Feature disabled if controls are unverified. |
+| T-14 | Unit/evaluation · optional speech and model output | Measure WER/CER, amount and financial cue accuracy, unavailable or poor-speech states, version metadata and typed model outputs. Held-out detector evaluation reports coverage and error metrics before any experimental release. Invalid or instruction-like model output does not affect policy or trigger actions. |
+| T-15 | End to end · prevent simulated loss | Run the scenario set below with media disabled and with available optional paths as appropriate. Verify the visible outcome and stored reason, and that the owner applies a separate confirmation to complete any simulation. |
+| T-16 | Manual and automated browser accessibility | Keyboard-only scan, verify and review with logical focus, visible focus, understandable errors and status announcements. Check screen reader labels, contrast, touch targets, 200% zoom and 320 CSS pixel reflow. Identify remaining issues against the WCAG 2.2 AA target. |
+| T-17 | Integration/operations · performance and readiness | Report warm latency and load using the NFR-03 workload. Check queue limits, ingress, private data boundaries, abusive-rate behavior, lockfiles, software/binary/artifact advisory checks, backup deletion workflow, dependency unavailability, and critical recovery. Confirm local-only operation when deployment or delivery is unapproved. |
+
+## End-to-end scenarios
+
+| Scenario | Expected workflow |
+| --- | --- |
+| Family emergency pressure | Text contains urgency, secrecy and a ₹50,000 request to an unfamiliar simulated beneficiary. The transaction pauses. An already eligible contact confirms exact details in the separate demo inbox. State reaches `ready_for_review`. The owner reauthenticates and separately chooses to complete. Check both actor events and the final simulated state. |
+| Contact denies or does not respond | Repeat with independent fixtures. Denial immediately preserves a hold. Advancing the clock beyond expiry also preserves restriction before cleanup. Owner completion fails for both, while cancellation is available. |
+| Credential disclosure | Example message requests an OTP alongside a transfer. Explain why sharing a code is unsafe. Review results without displaying the code. Transaction creation is blocked. |
+| Insufficient evidence | Use an unsupported language, unavailable optional model, or absent financial history. See a clear reason and a path to text/independent checks. A paused simulation remains restricted without eligible verification. |
+| Ordinary simulated payment | Use a known fictional beneficiary and enough completed seed history. A fresh low-risk analysis with usable coverage goes to manual review and completes only after the owner chooses it. The UI labels the seeded history and the transaction as simulation data. |
+| Details change before review | Start a second assessment with a different amount or simulated beneficiary. The original contact response cannot move the new transaction to review. The old pending flow can be cancelled. |
+
+## Release evidence
+
+Record phase, build and environment, tool and artifact versions, test or corpus identifier, expected outcome, actual outcome, timestamp, and pass/fail/blocked status without sensitive data. Before demo release, every mandatory applicable scenario and critical security case must pass. Track failures with severity and owner. Disable dependent optional features when any corresponding protection or evaluation remains unverified. Maintain [progress](PROGRESS.md) and record manual review where an automated check does not apply.

@@ -1,0 +1,62 @@
+# Local configuration and workspace tools
+.env
+.env.*
+!.env.example
+.local/
+
+# Python environments and artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# JavaScript and build outputs
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+test-results/
+playwright-report/
+
+# Private development data and downloads
+/datasets/**
+!/datasets/README.md
+uploads/
+mongo-data/
+demo-inbox/
+logs/
+checkpoints/
+model-weights/
+*.pem
+*.key
+*.pfx
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.log
+*.tmp
+*.swp
+*.sqlite*
+tmp/
+temp/
+
+# Editor and operating-system state
+.idea/
+.vscode/
+*.code-workspace
+Thumbs.db
+.DS_Store
