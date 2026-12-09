@@ -43,13 +43,14 @@ export default function FoundationPage() {
       </header>
 
       <section className="intro" aria-labelledby="page-title">
-        <p className="phase-label">Phase 4 · Message analysis</p>
+        <p className="phase-label">Phase 5 · Financial risk checks</p>
         <h1 id="page-title">Stop Fraud Before Money Is Transferred.</h1>
         <p className="intro-description">
           A financial fraud prevention project that helps people pause and independently verify suspicious payment requests. This prototype uses simulated payments.
         </p>
         <nav className="account-links" aria-label="Account">
           <Link to="/scan">Scan a message</Link>
+          <Link to="/financial">Assess a simulated payment</Link>
           <Link className="retry-button" to="/login">Sign in</Link>
           <Link to="/register">Create a demo account</Link>
         </nav>

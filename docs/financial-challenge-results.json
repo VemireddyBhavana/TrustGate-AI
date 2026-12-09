@@ -1,0 +1,413 @@
+{
+  "fixtureType": "Synthetic financial coverage challenge",
+  "browser": "Installed Chrome via Playwright",
+  "limitations": [
+    "The browser used newly created owners. Completed-history analysis was tested in isolated MongoDB collections.",
+    "This challenge measures specific supported behaviors. Real-world fraud accuracy and language performance remain unmeasured."
+  ],
+  "checks": {
+    "newAccountGenuineEmpty": true,
+    "savedToMongoDB": true,
+    "sameKeyReplayed": true,
+    "mobileLayoutFits": true,
+    "credentialCreationHttp": 422,
+    "secondAccountIsolated": true,
+    "outageReadinessHttp": 503,
+    "outagePrivateHistoryHttp": 503,
+    "persistedAcrossRestart": true,
+    "cancellationVerified": true,
+    "syntheticOwnersCleaned": true
+  },
+  "cases": [
+    {
+      "name": "family emergency with ham and mismatch",
+      "language": "en",
+      "model": {
+        "status": "available",
+        "label": "ham",
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "new_recipient",
+        "recent_recipient",
+        "message_context",
+        "amount_mismatch"
+      ],
+      "observed": [
+        "new_recipient",
+        "recent_recipient",
+        "message_context",
+        "amount_mismatch"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [
+        "emergency",
+        "impersonation",
+        "secrecy",
+        "urgency"
+      ],
+      "observedContext": [
+        "emergency",
+        "impersonation",
+        "secrecy",
+        "urgency"
+      ],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "new_recipient": "detected",
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "detected",
+        "amount_mismatch": "detected",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    },
+    {
+      "name": "OTP request",
+      "language": "en",
+      "model": {
+        "status": "available",
+        "label": "spam",
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient",
+        "credential_disclosure",
+        "duplicate_request"
+      ],
+      "observed": [
+        "recent_recipient",
+        "duplicate_request",
+        "credential_disclosure"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [],
+      "observedContext": [],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "detected",
+        "message_context": "not_detected",
+        "message_amount": "not_evaluated",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "restricted",
+      "credentialRestricted": true,
+      "coverage": "limited"
+    },
+    {
+      "name": "credential safety warning",
+      "language": "en",
+      "model": {
+        "status": "available",
+        "label": "ham",
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient"
+      ],
+      "observed": [
+        "recent_recipient"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [],
+      "observedContext": [],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "not_detected",
+        "message_amount": "not_evaluated",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    },
+    {
+      "name": "bank claim",
+      "language": "en",
+      "model": {
+        "status": "available",
+        "label": "ham",
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "observed": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [
+        "impersonation",
+        "threat",
+        "verification_avoidance"
+      ],
+      "observedContext": [
+        "impersonation",
+        "threat",
+        "verification_avoidance"
+      ],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "detected",
+        "message_amount": "not_evaluated",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    },
+    {
+      "name": "ordinary payment reminder",
+      "language": "en",
+      "model": {
+        "status": "available",
+        "label": "ham",
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "observed": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [],
+      "observedContext": [],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "detected",
+        "message_amount": "not_evaluated",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    },
+    {
+      "name": "Hindi cue",
+      "language": "hi",
+      "model": {
+        "status": "not_evaluated",
+        "label": null,
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "observed": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [
+        "urgency",
+        "secrecy"
+      ],
+      "observedContext": [
+        "secrecy",
+        "urgency"
+      ],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "detected",
+        "message_coverage": "inconclusive",
+        "message_amount": "not_evaluated",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    },
+    {
+      "name": "Telugu cue",
+      "language": "te",
+      "model": {
+        "status": "not_evaluated",
+        "label": null,
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "observed": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [
+        "urgency",
+        "secrecy"
+      ],
+      "observedContext": [
+        "secrecy",
+        "urgency"
+      ],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "detected",
+        "message_coverage": "inconclusive",
+        "message_amount": "not_evaluated",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    },
+    {
+      "name": "mixed language",
+      "language": "mixed",
+      "model": {
+        "status": "not_evaluated",
+        "label": null,
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "observed": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [
+        "secrecy",
+        "urgency"
+      ],
+      "observedContext": [
+        "secrecy",
+        "urgency"
+      ],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "detected",
+        "message_coverage": "inconclusive",
+        "message_amount": "not_evaluated",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    },
+    {
+      "name": "new destination in a message",
+      "language": "en",
+      "model": {
+        "status": "available",
+        "label": "ham",
+        "version": "sms-spam-c069e55061b3"
+      },
+      "expected": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "observed": [
+        "recent_recipient",
+        "message_context"
+      ],
+      "missed": [],
+      "unexpected": [],
+      "expectedContext": [
+        "claimed_beneficiary"
+      ],
+      "observedContext": [
+        "claimed_beneficiary"
+      ],
+      "missedContext": [],
+      "unexpectedContext": [],
+      "checkedStatuses": {
+        "recent_recipient": "detected",
+        "unfamiliar_recipient": "insufficient_history",
+        "amount_baseline": "insufficient_history",
+        "request_velocity": "not_detected",
+        "duplicate_request": "not_detected",
+        "near_duplicate_request": "not_detected",
+        "credential_disclosure": "not_detected",
+        "message_context": "detected",
+        "amount_mismatch": "not_detected",
+        "message_recipient": "not_evaluated"
+      },
+      "disposition": "paused",
+      "credentialRestricted": false,
+      "coverage": "limited"
+    }
+  ]
+}

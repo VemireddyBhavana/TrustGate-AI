@@ -34,6 +34,29 @@ MESSAGE_VALIDATORS = {
     ),
 }
 
+PHASE4_INCIDENT_VALIDATOR = MESSAGE_VALIDATORS["incidents"]
+FINANCIAL_INCIDENT_SCHEMA = schema(
+    {
+        **COMMON,
+        "kind": {"enum": ["financial"]},
+        "status": {"enum": ["completed"]},
+        "analysis_id": OID,
+        "source_incident_id": OID,
+        "updated_at": DATE,
+        "eligibility_cutoff_at": DATE,
+        "is_demo_seed": {"enum": [False]},
+    },
+    optional=("source_incident_id",),
+)
+MESSAGE_VALIDATORS["incidents"] = {
+    "$jsonSchema": {
+        "oneOf": [
+            PHASE4_INCIDENT_VALIDATOR["$jsonSchema"],
+            FINANCIAL_INCIDENT_SCHEMA["$jsonSchema"],
+        ]
+    }
+}
+
 
 class MessageStore:
     def __init__(self, auth: AuthStore):
@@ -49,7 +72,10 @@ class MessageStore:
                 return
             for name, validator in MESSAGE_VALIDATORS.items():
                 await ensure_validated_collection(
-                    self.auth.database, f"{self.auth.prefix}{name}", validator
+                    self.auth.database,
+                    f"{self.auth.prefix}{name}",
+                    validator,
+                    legacy=PHASE4_INCIDENT_VALIDATOR if name == "incidents" else None,
                 )
             await self.incidents.create_index(
                 [("owner_id", 1), ("created_at", -1), ("_id", -1)], name="owner_incidents"
@@ -129,7 +155,7 @@ class MessageStore:
         return (incident, analysis) if await self.auth.transaction(save) else None
 
     async def list_owned(self, identity, limit, before):
-        query = identity.owned({"purge_at": {"$gt": now_utc()}})
+        query = identity.owned({"kind": "message", "purge_at": {"$gt": now_utc()}})
         if before:
             stamp, iid = before
             query["$or"] = [
@@ -143,9 +169,12 @@ class MessageStore:
             .to_list()
         )
 
-    async def get_owned(self, identity, iid):
+    async def get_owned(self, identity, iid, tx=None):
         visible = {"purge_at": {"$gt": now_utc()}}
-        incident = await self.incidents.find_one(identity.owned(visible | {"_id": iid}))
+        incident = await self.incidents.find_one(
+            identity.owned(visible | {"_id": iid, "kind": "message"}),
+            session=tx,
+        )
         if incident is None:
             return None
         analysis = await self.results.find_one(
@@ -155,6 +184,7 @@ class MessageStore:
                     "_id": incident["analysis_id"],
                     "incident_id": iid,
                 }
-            )
+            ),
+            session=tx,
         )
         return (incident, analysis) if analysis else None

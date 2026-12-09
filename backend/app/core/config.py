@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     scam_model_path: Path = BACKEND_DIR.parent / ".local" / "scam-model" / "model.json"
     scam_scan_limit: int = Field(default=20, ge=1, le=60)
     scam_read_limit: int = Field(default=60, ge=1, le=180)
+    finance_write_limit: int = Field(default=20, ge=2, le=60)
+    finance_read_limit: int = Field(default=60, ge=6, le=180)
+    finance_recent_recipient_days: int = Field(default=7, ge=1, le=90)
+    finance_velocity_minutes: int = Field(default=10, ge=1, le=60)
+    finance_velocity_count: int = Field(default=3, ge=2, le=30)
+    finance_duplicate_minutes: int = Field(default=15, ge=1, le=120)
     auth_enabled: bool = False
     auth_jwt_secret: SecretStr | None = None
     auth_digest_secret: SecretStr | None = None

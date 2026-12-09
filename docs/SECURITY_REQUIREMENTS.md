@@ -1,5 +1,9 @@
 # Security requirements
 
+## Phase 5 implemented controls
+
+Financial routes require an owner session. Writes also require an allowed Origin and CSRF proof. Cancellation checks recent authentication and a state version. The server loads the confirmed amount, destination revision and evidence itself, checks the current 30-minute assessment, and uses a transaction and unique indexes to prevent duplicate submission. Credible credential disclosure stops creation even when the SMS model predicts ham. Archived or changed destinations invalidate review eligibility while preserving historical snapshots. The audit events retain actor, target, correlation and reason metadata. No payment processor, completion action, or trusted-contact delivery is part of Phase 5. [Financial risk guide](FINANCIAL_RISK_GUIDE.md)
+
 ## Phase 4 implemented controls
 
 SR-04 and SR-05 cover owner checks on every scanner/history endpoint, strict typed input, scoped keyset pagination, CSRF for writes, and safe rendering. For SR-09, cap JSON at 32 KiB and normalized text at 8,000 characters, allow two concurrent CPU scans per process, and apply owner rate limits. SR-10 through SR-12 cover MongoDB validation, paired 90-day retention, audit linkage, and exclusion of raw text, credential values and URL addresses from persisted results. A failed write rolls back incident, result and audit together. Under SR-13, training accepts only a documented local dataset and inference loads bounded integrity-checked JSON. Submitted URLs are parsed without fetching or resolving them. Missing model, uncertain language, and database outage states remain explicit.

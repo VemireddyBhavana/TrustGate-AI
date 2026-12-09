@@ -14,9 +14,10 @@ export function sessionCsrf() {
     .find((entry) => entry.startsWith(prefix))?.slice(prefix.length)
 }
 
-async function request(path, { method = 'GET', payload, csrf } = {}) {
+async function request(path, { method = 'GET', payload, csrf, idempotencyKey } = {}) {
   const headers = {}
   if (csrf) headers['X-CSRF-Token'] = csrf
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   if (payload !== undefined) headers['Content-Type'] = 'application/json'
   let response
   try {
@@ -75,7 +76,7 @@ export async function protectedRequest(path, options = {}) {
   try {
     return await perform()
   } catch (error) {
-    if (error.status !== 401 || !sessionCsrf()) throw error
+    if (error.status !== 401 || error.message === 'invalid_credentials' || !sessionCsrf()) throw error
     await loadProfile()
     return perform()
   }

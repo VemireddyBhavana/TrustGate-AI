@@ -58,3 +58,7 @@ Targets below are expected behaviors to verify during implementation. For negati
 ## Release evidence
 
 Record phase, build and environment, tool and artifact versions, test or corpus identifier, expected outcome, actual outcome, timestamp, and pass/fail/blocked status without sensitive data. Before demo release, every mandatory applicable scenario and critical security case must pass. Track failures with severity and owner. Disable dependent optional features when any corresponding protection or evaluation remains unverified. Maintain [progress](PROGRESS.md) and record manual review where an automated check does not apply.
+
+## Phase 5 test scope
+
+Run `dev.ps1 TestBackend`, `TestDatabase`, and `TestFrontend` from the project root. The unit tests cover exact paise, schema boundaries, half-paise medians, unsupported evidence, localized destination phrases, and changed snapshots. The integration suite uses the authenticated TLS workspace replica set and isolated `_phase5_` collections. It verifies beneficiary state and versions, owned source links, actual scanner outcomes, repeats, concurrent submissions and cancellation, stored snapshots, history, owner scoping, and rollback when audit storage fails. Historical fixtures are explicitly marked and confined to that suite. The browser test uses synthetic owners with genuine empty states and verifies persistence, session security, HTTP 503 during database outage, and restoration. [Financial challenge results](financial-challenge-results.json)

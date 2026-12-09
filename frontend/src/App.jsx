@@ -1,6 +1,9 @@
 import { Route, Routes } from 'react-router-dom'
 import { AccountForm, AccountLayout, ProfilePage } from './pages/AccountPages.jsx'
 import FoundationPage from './pages/FoundationPage.jsx'
+import {
+  BeneficiariesPage, FinancialAssessmentPage, FinancialPage, SimulationDetailPage, SimulationHistoryPage,
+} from './pages/FinancialPages.jsx'
 import { HistoryPage, IncidentPage, MessageAccess, ScanPage } from './pages/MessagePages.jsx'
 
 export default function App() {
@@ -15,6 +18,11 @@ export default function App() {
           <Route path="scan" element={<ScanPage />} />
           <Route path="incidents" element={<HistoryPage />} />
           <Route path="incidents/:id" element={<IncidentPage />} />
+          <Route path="financial" element={<FinancialPage />} />
+          <Route path="financial/assessments/:id" element={<FinancialAssessmentPage />} />
+          <Route path="beneficiaries" element={<BeneficiariesPage />} />
+          <Route path="simulations" element={<SimulationHistoryPage />} />
+          <Route path="simulations/:id" element={<SimulationDetailPage />} />
         </Route>
       </Route>
       <Route path="*" element={<main className="mx-auto max-w-5xl p-6"><h1>Page not found</h1><a href="/">Return to TrustGate AI</a></main>} />

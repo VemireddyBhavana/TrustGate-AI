@@ -1,5 +1,9 @@
 # AI and evaluation plan
 
+## Phase 5 deterministic financial analysis
+
+The financial evaluator consumes saved Phase 4 wording indicators, amount extraction and model status. It combines those observations with reviewed INR and owner-scoped simulator activity. A model label, including ham, has no authority over credential restrictions or financial findings. The experiment remains an English SMS spam classifier. The selected Hindi, Telugu and mixed-language wording checks describe rule coverage only. No retraining, combined risk score, or real-world fraud accuracy claim is part of Phase 5. [Synthetic challenge results](financial-challenge-results.json)
+
 ## Phase 4 measured result
 
 Used the [verified UCI SMS Spam Collection](../datasets/manifest.json) with 5,574 original rows, 4,827 ham and 747 spam. Normalization, exact deduplication, and checks for conflicting labels left 5,144 rows in 4,974 groups. Near duplicates used stateless character cosine similarity at a 0.90 cutoff. Seed 42 produced split sizes of 3,086 training, 1,029 validation, and 1,029 held-out test rows. Each group appears in one split. TF-IDF features were fitted using the training split only.

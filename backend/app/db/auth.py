@@ -75,7 +75,9 @@ VALIDATORS = {
             "actor_type": {"enum": ["owner", "anonymous", "service"]},
             "actor_ref": OID,
             "target_id": OID,
-            "target_type": {"enum": ["auth", "user", "session", "incident"]},
+            "target_type": {
+                "enum": ["auth", "user", "session", "incident", "beneficiary", "simulation"]
+            },
             "event_type": STRING,
             "event_key": HEX32,
             "outcome": {"enum": ["success", "failure"]},
@@ -90,7 +92,14 @@ VALIDATORS = {
     "auth_rate_limits": schema({"_id": DIGEST, "count": INT, "expires_at": DATE}),
 }
 
-LEGACY_AUDIT_VALIDATOR = deepcopy(VALIDATORS["audit_logs"])
+PHASE4_AUDIT_VALIDATOR = deepcopy(VALIDATORS["audit_logs"])
+PHASE4_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"] = [
+    "auth",
+    "user",
+    "session",
+    "incident",
+]
+LEGACY_AUDIT_VALIDATOR = deepcopy(PHASE4_AUDIT_VALIDATOR)
 LEGACY_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"].remove("incident")
 
 
@@ -135,7 +144,7 @@ class AuthStore:
                     self.database,
                     f"{self.prefix}{name}",
                     validator,
-                    legacy=LEGACY_AUDIT_VALIDATOR if name == "audit_logs" else None,
+                    legacy=PHASE4_AUDIT_VALIDATOR if name == "audit_logs" else None,
                 )
             await self.users.create_index("email_normalized", unique=True, name="email_unique")
             await self.users.create_index(

@@ -232,7 +232,7 @@ async def provision_users(credentials: dict[str, str]) -> None:
                 )
     async with open_client(ADMIN_USER, credentials["admin"]) as admin:
         db = admin[DATABASE]
-        await migrate_incident_audit(db)
+        await migrate_project_validators(db)
         users = await db.command("usersInfo", APP_USER)
         if not users["users"]:
             await db.command("createUser", APP_USER, pwd=credentials["app"], roles=["readWrite"])
@@ -245,17 +245,23 @@ async def provision_users(credentials: dict[str, str]) -> None:
     )
 
 
-async def migrate_incident_audit(database) -> None:
-    # Only upgrade the known Phase 3 validator in the dedicated workspace database.
+async def migrate_project_validators(database) -> None:
+    # Only upgrade recognized validators in the dedicated workspace database.
     sys.path.insert(0, str(ROOT / "backend"))
     try:
-        from app.db.auth import LEGACY_AUDIT_VALIDATOR, VALIDATORS
+        from app.db.auth import LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR, VALIDATORS
+        from app.db.messages import MESSAGE_VALIDATORS, PHASE4_INCIDENT_VALIDATOR
     finally:
         sys.path.pop(0)
-    info = await database.command("listCollections", filter={"name": "audit_logs"})
-    rows = info["cursor"]["firstBatch"]
-    if rows and rows[0].get("options", {}).get("validator") == LEGACY_AUDIT_VALIDATOR:
-        await database.command("collMod", "audit_logs", validator=VALIDATORS["audit_logs"])
+    migrations = (
+        ("audit_logs", (LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR), VALIDATORS["audit_logs"]),
+        ("incidents", (PHASE4_INCIDENT_VALIDATOR,), MESSAGE_VALIDATORS["incidents"]),
+    )
+    for name, prior, current in migrations:
+        info = await database.command("listCollections", filter={"name": name})
+        rows = info["cursor"]["firstBatch"]
+        if rows and rows[0].get("options", {}).get("validator") in prior:
+            await database.command("collMod", name, validator=current)
 
 
 async def start(mongod: str | None) -> None:

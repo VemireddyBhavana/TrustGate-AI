@@ -118,9 +118,52 @@ The [sanitized browser report](scam-smoke-results.json) records actual classific
 
 **Modified.** `.gitignore`, `AGENTS.md`, `README.md`, `backend/.env.example`, `backend/app/core/config.py`, `backend/app/db/auth.py`, `backend/app/main.py`, `backend/app/security/body_limit.py`, `backend/pyproject.toml`, `backend/requirements.txt`, `frontend/src/App.jsx`, `frontend/src/pages/AccountPages.jsx`, `frontend/src/pages/FoundationPage.jsx`, `frontend/src/services/auth.js`, `frontend/src/styles.css`, and `scripts/local_mongo.py`. Updated `docs/API_DESIGN.md`, `DATABASE_DESIGN.md`, `AI_MODEL_PLAN.md`, `SECURITY_REQUIREMENTS.md`, `THREAT_MODEL.md`, `TEST_PLAN.md`, `DEVELOPMENT_SETUP.md`, and `PROGRESS.md` in `docs/`.
 
-## Next checkpoint after Phase 5 approval
+## Phase 5 implementation and verification
 
-Phase 5 will validate structured INR details, add owner-scoped simulated beneficiary and history checks, and test financial risk indicators against actual simulation records. Phase 4 extracts wording and amount mentions. See the [project plan](PROJECT_PLAN.md).
+- Verified local and GitHub `main` at `9682989` before changes. The 96 existing Phase 1–4 tests passed at preflight. The owner approved publishing Phase 5 to GitHub after local verification. No application dependencies changed.
+- Added a financial assessment service using structured INR, verified ownership, stored Phase 4 message observations, and real simulator history. Phase 5 rule versions detect new and changed destinations, incomplete history, unusual amounts, recent request activity, exact and near duplicates, amount mismatches, and credential requests. A ham label supplies SMS spam context only. State follows the deterministic findings.
+- Real MongoDB stores financial incidents and results, simulator beneficiaries and payment requests. Writes use live owner/session checks, MongoDB transactions, version predicates, owner-scoped unique indexes, and minimal audit events. The launcher adds validators only for recognized prior workspace schemas. UTC timestamps, exact paise, masked fictional references, and immutable snapshots support future binding.
+- Phase 5 permits `paused`, `ready_for_review`, and `cancelled`. A qualifying credential disclosure receives `422 credential_disclosure` before any request row is created. A submitted request can be replayed with the same key. Normal accounts can record and cancel requests. Historical completion examples exist only in isolated synthetic fixtures. All transfers are simulated.
+
+| Verification | Actual result |
+| --- | --- |
+| Backend | 86 application and unit tests passed. They include exact INR conversion, invalid input, half-paise median, threshold boundary, and selected native and Romanized language rules. |
+| Live MongoDB | 25 tests passed. The six new finance cases verified duplicate races, owner isolation, actual scanner and fallback results, state transitions, history filters, cold start, exact baselines, snapshot integrity and rollback. All 19 preceding live tests also passed. |
+| React | 28 tests passed, including the six finance cases. ESLint and the Vite production build passed. |
+| Chrome and MongoDB | Actual sign-in, empty account views, linked scanner result, financial assessment, stored request, duplicate retry, history, cancellation, account isolation, and persistence after service restart. Readiness and private history returned 503 during the database outage. The workspace database was restored and only the synthetic browser owners and their records were removed. |
+| Documentation and dependency checks | All 21 Mermaid diagrams parsed, including the six new finance diagrams. Ruff passed. The npm lockfile audit and the pinned Python requirements audit reported zero known vulnerabilities. |
+
+All 139 tests passed. The Git-eligible text scan found existing loopback test literals and an environment template that interpolates runtime variables. Private environment values, workspace keys, raw datasets and the local trained artifact are ignored.
+
+The [synthetic challenge report](financial-challenge-results.json) records nine browser cases with expected, observed, missed and unexpected findings, independent message cues, coverage and dispositions. It includes a family emergency and bank claim with ham predictions, a destination substitution, a mismatched amount, an OTP request, an OTP safety warning, an ordinary reminder, and selected Hindi, Telugu, and mixed-language wording. The first ordinary request stays paused because its simulated recipient and baseline are unfamiliar. Separate live integration cases exercise repeated and changed destinations, a file-backed model becoming unavailable, and the recurring-payment and unusual-amount paths using synthetic completed history.
+
+See the [financial risk guide](FINANCIAL_RISK_GUIDE.md) for thresholds and concepts, the [API contract](API_DESIGN.md#phase-5-financial-routes) for routes and access, and the [database contract](DATABASE_DESIGN.md#beneficiaries) for validators and indexes. Phase 5 leaves real-world fraud accuracy and native-speaker validation unmeasured. Message wording still lacks a structured comparison between its claimed destination and the entered beneficiary.
+
+### Phase 5 file inventory
+
+| Area | Created | Modified |
+| --- | --- | --- |
+| Backend application | `analysis/financial.py`, `api/routes/financial.py`, `db/financial.py`, `schemas/financial.py`, `security/pagination.py`, `services/beneficiaries.py`, `services/financial.py` under `backend/app/`. | `backend/.env.example`, and `analysis/rules.py`, `core/config.py`, `db/auth.py`, `db/messages.py`, `main.py`, `security/body_limit.py`, `services/messages.py` under `backend/app/`. |
+| Backend tests | `backend/tests/test_financial_rules.py`, `backend/tests/test_financial_mongo.py`. | Existing tests retained. |
+| React | `frontend/src/FinancialPages.test.jsx`, `frontend/src/hooks/usePrivateRead.js`, `frontend/src/pages/FinancialPages.jsx`. | `App.jsx`, `pages/FoundationPage.jsx`, `pages/MessagePages.jsx`, `services/auth.js`, `styles.css` under `frontend/src/`. |
+| Local tooling | | `scripts/local_mongo.py`. |
+| Documentation | `docs/FINANCIAL_RISK_GUIDE.md`, `docs/financial-challenge-results.json`. | `AGENTS.md`, `README.md`, and `AI_MODEL_PLAN.md`, `API_DESIGN.md`, `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `PROGRESS.md`, `SECURITY_REQUIREMENTS.md`, `TEST_PLAN.md`, `THREAT_MODEL.md` under `docs/`. |
+
+Proposed commit message `feat: add simulation-only financial and beneficiary risk assessment`.
+
+### Phase 5 acceptance
+
+- [x] Earlier-phase regression and GitHub checkpoint verified.
+- [x] Exact INR, persisted owner beneficiaries, real request history, cold start, medians, anomaly and frequency checks.
+- [x] Stored Phase 4 cue integration, explicit missing evidence, ham regression and credential restrictions.
+- [x] Scoped idempotency, concurrent write checks, immutable snapshot verification and atomic audit rollback.
+- [x] Protected frontend, genuine empty states, live Chrome, and authenticated local MongoDB.
+- [x] Audits, lint, production build, diagrams and the updated contracts.
+- [x] Simulator state is limited to review and cancellation in Phase 5.
+
+## Next checkpoint after Phase 6 approval
+
+Phase 6 is planned for consented audio intake, secure media handling, transcription evaluation, and a separately gated synthetic-audio experiment. The assigned Phase 6 brief and explicit owner approval determine when to start. [Project plan](PROJECT_PLAN.md)
 
 ## Change history
 
@@ -130,3 +173,4 @@ Phase 5 will validate structured INR details, add owner-scoped simulated benefic
 | 2026-12-09 | Validated all six Phase 1 diagrams with Mermaid. Initialized local Git and verified the Phase 2 frontend, backend and MongoDB transaction workflow. |
 | 2026-12-09 | Implemented and verified Phase 3 authentication against the local replica set and Chrome. |
 | 2026-12-09 | Trained and evaluated the Phase 4 SMS spam model and verified message analysis and incident history in Chrome. |
+| 2026-12-09 | Implemented and exercised Phase 5 financial assessment, owner-scoped beneficiaries and simulated request history. |

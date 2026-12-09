@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, Navigate, Outlet, useOutletContext, useParams } from 'react-router-dom'
 import { protectedRequest } from '../services/auth.js'
+import useRead from '../hooks/usePrivateRead.js'
 
 const MAX_CHARS = 8000
 const statusLabels = {
@@ -39,25 +40,11 @@ export function MessageAccess() {
     <section className="scanner-workspace">
       <nav className="scanner-nav" aria-label="Message tools">
         <Link to="/scan">Scan a message</Link><Link to="/incidents">Incident history</Link><Link to="/profile">Profile</Link>
+        <Link to="/financial">Financial assessment</Link><Link to="/beneficiaries">Beneficiaries</Link><Link to="/simulations">Simulated requests</Link>
       </nav>
       <Outlet />
     </section>
   )
-}
-
-function useRead(path) {
-  const [state, setState] = useState({ loading: true })
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let active = true
-    protectedRequest(path).then(
-      (data) => { if (active) setState({ data }) },
-      (error) => { if (active) setState({ error }) },
-    )
-    return () => { active = false }
-  }, [path, attempt])
-  const retry = () => { setState({ loading: true }); setAttempt((value) => value + 1) }
-  return { ...state, retry }
 }
 
 function resultDate(value) {
@@ -72,6 +59,7 @@ function Results({ incident }) {
       <header>
         <h2>Analysis result</h2>
         <p className="account-help">{resultDate(incident.createdAt)} · {incident.source}</p>
+        <Link to={`/financial?incident=${encodeURIComponent(incident.id)}`}>Assess a simulated payment for this message</Link>
       </header>
       <section className="result-section">
         <h3>Trained SMS spam model</h3>

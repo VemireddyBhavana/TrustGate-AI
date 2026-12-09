@@ -64,8 +64,20 @@ The login identifier is limited to the `example.com`, `example.org`, and `exampl
 | `POST /analysis/messages` | Owner | `{source:"sms"\|"whatsapp"\|"email", text, languageHint?:"auto"\|"en"\|"te"\|"hi"}` → `201 Incident` with analysis. Text limit 8,000 characters and ingress byte cap. | `413`, `422`, `429`. |
 | `POST /analysis/audio` | Owner, optional | `multipart(file, consent=true, languageHint?)` → `202 Incident` queued. Audio ≤10 MiB and ≤60 seconds. | `413`, `415`, `422`, `429`, `503 feature_unavailable` or `queue_unavailable`. |
 | `POST /analysis/video` | Owner, optional | `multipart(file, consent=true, languageHint?)` → `202 Incident` queued. Video ≤25 MiB, ≤60 seconds and ≤720p. | Same as audio. |
-| `POST /financial/assessments` | Owner | `{sourceIncidentId?, amountMinor, currency:"INR", beneficiaryId?, beneficiaryAlias?}` with exactly one beneficiary selector → `201 Incident` with analysis. Optional source must be an owner-scoped, completed message/audio/video scan. Keep its earlier eligibility cutoff. | `404`, `409 source_not_ready`, `422`, `429`. |
-| `GET /beneficiaries` | Owner | `limit?,cursor?` → `200 Page<{id,displayAlias,lastUsedAt}>`. | `400`, `401`. |
+
+### Phase 5 financial routes
+
+| Method and path | Access | Request and result |
+| --- | --- | --- |
+| `POST /beneficiaries` | Owner write | `{displayName, recipientReference, method}` → `201 Beneficiary`. |
+| `GET /beneficiaries` | Owner | `status?, limit?, cursor?` → `200 Page<Beneficiary>`. Status is `active` or `archived`; omitting it includes both. |
+| `GET /beneficiaries/{id}` | Owner | `200 Beneficiary`. |
+| `PATCH /beneficiaries/{id}` | Owner write | `{expectedVersion, displayName?, recipientReference?, method?}` → `200 Beneficiary`. |
+| `DELETE /beneficiaries/{id}` | Owner write | Query parameter `expectedVersion` → `200 Beneficiary` with archived status. |
+| `POST /financial/assessments` | Owner write | Exactly one of `beneficiaryId` or `newRecipient` (the beneficiary create body); exactly one of `amount` (decimal string) or `amountMinor` (integer paise); `currency:"INR"` and `purpose`. Optional `sourceIncidentId` requires `confirmIncidentDetails:true`. Returns `201` with the financial incident and `latestAnalysis`. |
+| `GET /financial/assessments/{assessment_id}` | Owner | Use `latestAnalysis.id` from the assessment response. Returns the same incident and analysis shape. |
+
+Beneficiary responses expose a masked reference, simulator method, version, destination version, and a real eligible-completion count. Allowed methods are `simulated_transfer`, `simulated_upi` and `simulated_qr`. Purpose is one of `invoice`, `household`, `education`, `medical`, `refund` or `other`. A linked source must be an owned, retained Phase 4 message and result. Its original eligibility cutoff carries forward. Assessment findings include status, severity, reason, scoped evidence and rule version. Coverage and provisional disposition reflect missing checks. All write inputs reject unknown fields. Private responses use `Cache-Control: no-store`.
 
 Poll incident detail for media completion. Classify unsupported languages, ambiguous amounts or unavailable media as explicit evidence gaps. Credential signals may appear in the assessment while the transaction create is prohibited by policy. Keep media endpoints disabled until security and capability gates pass.
 
@@ -90,16 +102,18 @@ Public GET of the generic review page serves static UI and makes no state change
 
 | Method and path | Access | Request → success | Key errors |
 | --- | --- | --- | --- |
-| `POST /simulated-transactions` | Owner, Key | `{incidentId,assessmentId}` → `201 Simulation`. Require fresh financial result and take all payment values from its stored immutable snapshot. | `404`, `409 assessment_stale` or existing simulation, `422 credential_disclosure`, `429`. |
-| `GET /simulated-transactions` | Owner | `state?,limit?,cursor?` → `200 Page<Simulation>`. | `400`, `401`. |
+| `POST /simulated-transactions` | Owner write, Key | `{incidentId,assessmentId}` → `201 Simulation`. Build the immutable snapshot from the stored fresh assessment. Same key and request returns `200` with `replayed:true`. | `404`, `409 assessment_stale`, `assessment_already_used` or `idempotency_conflict`, `422 credential_disclosure`, `429`. |
+| `GET /simulated-transactions` | Owner | `state?,beneficiaryId?,fromDate?,toDate?,limit?,cursor?` → `200 Page<Simulation>`. The UTC date bounds are inclusive start and exclusive end. | `400`, `401`, `404`, `422`. |
 | `GET /simulated-transactions/{id}` | Owner | No body → `200 Simulation`. | `404`. |
-| `POST /simulated-transactions/{id}/review` | Recent | `{decision:"complete"\|"cancel",expectedVersion}` → `200 Simulation`. Completion requires current eligible state. Cancellation is permitted for a paused or reviewable simulation. | `404`, `409 state_conflict` or `verification_required`, `422`, `429`. |
+| `POST /simulated-transactions/{id}/review` | Recent | `{decision:"cancel",expectedVersion}` → `200 Simulation` from `paused` or `ready_for_review`. Phase 5 only accepts cancellation. | `403`, `404`, `409 state_conflict`, `422`, `429`. |
 | `GET /incidents` | Owner | `kind?,status?,limit?,cursor?` → `200 Page<Incident>`. | `400`, `401`. |
 | `GET /incidents/{id}` | Owner | No body → `200 Incident` with sanitized detail and bounded timeline. | `404`. |
 | `GET /incidents/{id}/report` | Owner, optional | No body → `200 {incident:Incident, methodology, limitations:string[]}`. HTML rendering uses safe text components. | `404`, `503 feature_unavailable`. |
 | `GET /dashboard` | Owner | `from?,to?` within a 90-day span, defaults to trailing 30 days → `200 Dashboard`. | `400`, `401`, `429`. |
 
 Dashboard periods are `[from,to)` on record creation, within the trailing 90 days and with current status as of read time. `totalAnalyzed` is the number of incidents in range with a completed analysis. Risk counts use the latest result per such incident, including `unassessed` for a null band. Verification counts exclude enrollment. Paused summaries use effective state. Aggregation uses retained, owner-scoped records and preserves seed labeling.
+
+Phase 5 history uses owner-and-filter-bound cursors, 20 items by default and a maximum of 50. Finance uses a shared database-backed limit of 20 writes and 60 reads per owner per default 60-second window, independent of message and auth limits. Replays of a committed request use the read budget. A Phase 5 request key is 16–128 ASCII letters, digits, underscores or hyphens. A review response can show `paused` immediately when its assessment expires. Payment values, state and gate are server-owned.
 
 ## Pilot rate limits and operational behavior
 

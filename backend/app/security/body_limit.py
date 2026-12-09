@@ -11,13 +11,20 @@ class AuthRequestLimits:
             f"{prefix}/users/",
             f"{prefix}/analysis/",
             f"{prefix}/incidents/",
+            f"{prefix}/beneficiaries/",
+            f"{prefix}/financial/",
+            f"{prefix}/simulated-transactions/",
         )
-        self.incidents = f"{prefix}/incidents"
+        self.collections = {
+            f"{prefix}/incidents",
+            f"{prefix}/beneficiaries",
+            f"{prefix}/simulated-transactions",
+        }
         self.messages = f"{prefix}/analysis/messages"
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not (
-            scope["path"].startswith(self.prefixes) or scope["path"] == self.incidents
+            scope["path"].startswith(self.prefixes) or scope["path"] in self.collections
         ):
             await self.app(scope, receive, send)
             return

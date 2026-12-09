@@ -1,6 +1,6 @@
 # Database design
 
-Phase 3 creates `users`, `sessions`, `audit_logs`, and `auth_rate_limits`. Phase 4 adds message `incidents` and `analysis_results`. Other business collections remain planned. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use integer minor units for INR, bounded by API policy. `?` denotes an optional field. Fields without a `?` are required. All example documents are synthetic illustrations.
+Phase 3 creates `users`, `sessions`, `audit_logs`, and `auth_rate_limits`. Phase 4 adds message `incidents` and `analysis_results`. Phase 5 extends those records with financial incidents and adds `beneficiaries` and `simulated_transactions`. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use integer paise, bounded by API policy. `?` denotes an optional field. The later-phase examples below illustrate proposed records.
 
 ## Phase 4 message records
 
@@ -77,27 +77,28 @@ Unique `(incident_id, result_version)`. Index `(owner_id, incident_id, result_ve
 
 ## beneficiaries
 
-Stable simulated beneficiary identifiers and safe aliases. Familiarity is computed from completed owner simulations and cannot be set directly. The frontend may select an existing ID or submit a new alias during financial analysis.
+An assessment selects an active owner beneficiary or creates one in the same transaction. Familiarity comes from eligible completed simulations for the same beneficiary and destination revision.
 
 | Field | Type and validation |
 | --- | --- |
-| `_id`, `owner_id`, `display_alias`, `normalized_alias` | IDs and bounded (1–60 characters) simulated alias and normalized key. Reject banking/payment handles, link-shaped input, and credential-like values. Treat same normalized alias as one demo beneficiary and display this limitation. |
-| `created_at`, `last_used_at`, `schema_version` | UTC dates and schema version. Update last use on associated financial assessment. |
+| `_id`, `owner_id`, `display_name`, `reference`, `method` | IDs, normalized fictional name, canonical `sim-` reference and simulated method enum. The reference is masked on reads. |
+| `created_at`, `updated_at`, `destination_changed_at?`, `schema_version` | Dates and validator version. |
+| `status`, `version`, `destination_version` | Active or archived, positive row version, and independent destination revision. |
 
-Unique `(owner_id, normalized_alias)` and index `(owner_id, last_used_at)`. Private. Remove after 90 days without use once there are no retained references from analyses or simulations. Use server-owned IDs in the binding so a similar display name cannot substitute for the original ID.
+Unique `(owner_id, method, reference)` and ordered `(owner_id, created_at DESC, _id DESC)`. An archived destination retains its identity and uniqueness. Phase 5 retains the beneficiary row for historical references. Beneficiary updates or archival preserve snapshots and pause affected reviewable requests in the same transaction.
 
 ## simulated_transactions
 
-Draft, paused, or decided simulations persist through one server-side write model. Only the related owner or a bound verification callback can trigger the relevant transition.
+Phase 5 stores requests in `paused` or `ready_for_review`. An owner with recent authentication can cancel them. The `completed` value supports future phases and isolated test fixtures. Completion and verification routes belong to later phases.
 
 | Field | Type and validation |
 | --- | --- |
 | `_id`, `owner_id`, `incident_id`, `assessment_id`, `assessment_version`, `beneficiary_id` | References and positive integer version. Transaction comes from a financial incident and its immutable analysis. |
-| `beneficiary_alias`, `currency`, `amount_minor`, `snapshot_version`, `snapshot_digest` | Bounded safe alias, `INR`, amount `1`–`100000000`, digest schema version and SHA-256 digest. All snapshot fields immutable. |
-| `state`, `gate`, `state_version`, `verification_id?`, `last_reason_code` | `paused`, `ready_for_review`, `completed`, or `cancelled`. Gate `low_usable` or `verification_required`. Include an integer state version and an optional current request reference. |
-| `created_at`, `updated_at`, `assessment_valid_until`, `decided_at?`, `request_key_digest`, `request_fingerprint`, `is_demo_seed`, `schema_version` | UTC dates, scoped creation key and normalized request fingerprint digests, seed flag, and schema version. |
+| `destination_version`, `currency`, `amount_minor`, `snapshot`, `snapshot_version`, `snapshot_digest` | Destination revision, `INR`, paise `1`–`100000000`, version 2 snapshot and SHA-256 digest. Amount, destination and all snapshot fields are immutable. |
+| `state`, `gate`, `state_version`, `last_reason_code`, `review_findings` | State, `low_usable` or `verification_required`, integer version, machine reason, and bounded server-derived findings. |
+| `created_at`, `updated_at`, `assessment_valid_until`, `decided_at?`, `purge_at`, `request_key_digest`, `request_fingerprint`, `is_demo_seed`, `schema_version` | UTC dates, scoped creation key and request fingerprint digests, seed flag, and schema version. |
 
-Unique `(owner_id, incident_id)` and `(owner_id, request_key_digest)`. Index `(owner_id, state, created_at)`, `(owner_id, state, decided_at)` and `(owner_id, beneficiary_id, state, decided_at)`. Private. Delete with the parent incident after 90 days. Preserve a redacted audit summary separately until audit expiry. Guard final review with current policy, immutable snapshot, applicable confirmation and state. The resulting transaction is a simulation record.
+Unique `(owner_id, incident_id)` and `(owner_id, request_key_digest)`. Ordered indexes cover `(owner_id, created_at DESC, _id DESC)`, `(owner_id, state, decided_at, amount_minor)` and `(owner_id, beneficiary_id, destination_version, created_at DESC)`. The `purge_at` TTL follows the 90-day financial incident retention. Owner reads enforce expiry before asynchronous TTL cleanup. Assessments and audited state changes commit together. The local administrator migrates only recognized older incident and audit validators. Message routes still select message incidents.
 
 ## verification_requests
 

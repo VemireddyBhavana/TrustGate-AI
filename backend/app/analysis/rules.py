@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from app.analysis.preprocess import PRIVATE, URL
 
-RULE_VERSION = "phase4-text-rules-1"
+RULE_VERSION = "phase4-text-rules-2"
 CREDENTIAL = (
     r"(?:otps?|one[- ]time (?:password|code)|passwords?|(?:upi|atm)\s+pin|pins?|"
     r"cvv|bank(?:ing)? credentials?|account login|recovery codes?|authentication tokens?|"
@@ -169,6 +169,10 @@ RULES = (
         "A new destination in the message deserves independent confirmation.",
         "caution",
         r"\b(?:new (?:bank )?account|new beneficiary|new upi id|changed (?:bank )?account)\b",
+        r"(?:नया|बदला हुआ) (?:बैंक खाता|यूपीआई आईडी)|नए (?:बैंक )?खाते",
+        r"(?:కొత్త|మారిన) (?:బ్యాంకు ఖాతా|యూపీఐ ఐడీ)",
+        r"\b(?:naya|naye) (?:bank account|upi id)\b",
+        r"\b(?:kotha|kottha) (?:bank account|upi id)\b",
     ),
     rule(
         "credential_request",

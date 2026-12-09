@@ -1,14 +1,10 @@
-import hmac
-from datetime import UTC, datetime, timedelta
-
 from anyio import Semaphore, WouldBlock, to_thread
 from bson import ObjectId
 
 from app.analysis.scanner import Scanner
 from app.core.errors import ApiError
 from app.db.messages import MessageStore
-
-EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+from app.security.pagination import cursor_for, decode_cursor
 
 
 def public_incident(incident, analysis=None):
@@ -68,26 +64,12 @@ class MessageService:
         return public_incident(*pair)
 
     def cursor(self, identity, row):
-        age = row["created_at"] - EPOCH
-        millis = age.days * 86_400_000 + age.seconds * 1000 + age.microseconds // 1000
-        value = f"{millis}.{row['_id']}"
-        owner = identity.user["_id"]
-        digest = self.auth.tokens.digest("incident_cursor", f"{owner}:{value}")
-        return f"{value}.{digest}"
+        return cursor_for(self.auth.tokens, "incident_cursor", identity.user["_id"], row)
 
     def parse_cursor(self, identity, cursor, request_id):
-        try:
-            millis, iid, digest = cursor.split(".")
-            data = f"{identity.user['_id']}:{millis}.{iid}"
-            if not digest.isascii() or not hmac.compare_digest(
-                digest, self.auth.tokens.digest("incident_cursor", data)
-            ):
-                raise ValueError("Invalid cursor signature.")
-            return EPOCH + timedelta(milliseconds=int(millis)), ObjectId(iid)
-        except (ValueError, OverflowError, OSError):
-            raise ApiError(
-                400, "invalid_cursor", "Start from the first history page.", correlation=request_id
-            ) from None
+        return decode_cursor(
+            self.auth.tokens, "incident_cursor", identity.user["_id"], cursor, request_id
+        )
 
     async def list(self, owner, request_id, limit, cursor):
         await self.auth.throttle(

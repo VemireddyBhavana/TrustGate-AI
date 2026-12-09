@@ -26,7 +26,7 @@ The proposed stack is React and Vite, Tailwind CSS, React Router, Recharts, and 
 
 ## Development status and roadmap
 
-Phase 4 adds authenticated message scanning and incident history. Each scan runs a trained English SMS spam classifier where supported, checks message wording and links offline, and stores bounded evidence in MongoDB. Selected Hindi and Telugu cues have rule coverage. Later phases cover beneficiary analysis, payment decisions, and other modalities. [Progress](docs/PROGRESS.md)
+Authenticated message scans use a trained English SMS spam classifier where supported, check wording and links offline, and store bounded evidence in MongoDB. Selected Hindi and Telugu cues have rule coverage. Phase 5 adds owner-scoped simulator beneficiaries, INR financial assessments, and simulated request history. New accounts have empty history and receive a review finding when payment history is insufficient. [Progress](docs/PROGRESS.md) · [Financial risk guide](docs/FINANCIAL_RISK_GUIDE.md)
 
 1. Cybersecurity fundamentals, requirements, and system design
 2. Environment setup and project initialization

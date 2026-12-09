@@ -1,5 +1,9 @@
 # Threat model
 
+## Phase 5 financial threats
+
+An impersonator can ask an owner to substitute a destination, change the amount, or repeat a payment. Owner-scoped records, exact paise, explicit confirmation, current destination versions, short validity and scoped replay keys reduce accidental reuse and substitution. A persisted ham prediction carries no authorization. Partial wording, unavailable history, and unstructured recipient claims limit what the app can infer. An attacker with write access to both the snapshot and its hash could replace both, so database privileges, state predicates, access controls and minimal audit records remain security boundaries. The simulator always needs the owner to confirm real-world requests independently.
+
 ## Phase 4 residual risks
 
 The message scanner protects history with owner predicates, signed cursors and safe `404` responses. Matched evidence is bounded and rendered as React text. Online URL access, arbitrary model executables, and full raw message storage are outside the implemented scanner. CPU slots, body caps, owner limits, checksummed JSON and database validation protect the processing path. A workstation user able to modify both the model and checksum remains a trusted-host risk. Other residual risks include adversarial wording, script ambiguity, limited rule dictionaries, and false negatives from applying a historical spam model to unfamiliar messages.
