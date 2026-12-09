@@ -2,16 +2,17 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
-from pydantic import Field, FilePath, SecretStr, ValidationError, field_validator
+from pydantic import Field, FilePath, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 LOCAL_DATABASE_ENV = BACKEND_DIR.parent / ".local" / "mongo" / "client.env"
+LOCAL_AUTH_ENV = BACKEND_DIR.parent / ".local" / "auth" / "runtime.env"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(LOCAL_DATABASE_ENV, BACKEND_DIR / ".env"),
+        env_file=(LOCAL_DATABASE_ENV, LOCAL_AUTH_ENV, BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         hide_input_in_errors=True,
@@ -36,6 +37,29 @@ class Settings(BaseSettings):
     enable_deepfake_video: bool = False
     enable_live_email: bool = False
     payment_mode: Literal["simulation"] = "simulation"
+    scam_model_path: Path = BACKEND_DIR.parent / ".local" / "scam-model" / "model.json"
+    scam_scan_limit: int = Field(default=20, ge=1, le=60)
+    scam_read_limit: int = Field(default=60, ge=1, le=180)
+    auth_enabled: bool = False
+    auth_jwt_secret: SecretStr | None = None
+    auth_digest_secret: SecretStr | None = None
+    auth_issuer: str = Field(default="trustgate-ai", min_length=1, max_length=120)
+    auth_audience: str = Field(default="trustgate-browser", min_length=1, max_length=120)
+    auth_access_seconds: int = Field(default=600, ge=30, le=900)
+    auth_session_seconds: int = Field(default=604800, ge=600, le=604800)
+    auth_recent_seconds: int = Field(default=300, ge=30, le=300)
+    auth_browser_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
+        ]
+    )
+    auth_rate_window: int = Field(default=60, ge=10, le=600)
+    auth_login_limit: int = Field(default=5, ge=1, le=50)
+    auth_register_limit: int = Field(default=5, ge=1, le=50)
+    auth_reauth_limit: int = Field(default=5, ge=1, le=50)
+    auth_refresh_limit: int = Field(default=10, ge=1, le=100)
+    auth_ip_limit: int = Field(default=20, ge=1, le=100)
 
     @field_validator("mongodb_uri")
     @classmethod
@@ -53,7 +77,7 @@ class Settings(BaseSettings):
                 raise ValueError("Use only supported MongoDB options with TLS enabled.")
         return value
 
-    @field_validator("cors_allowed_origins")
+    @field_validator("cors_allowed_origins", "auth_browser_origins")
     @classmethod
     def validate_origins(cls, origins: list[str]) -> list[str]:
         for origin in origins:
@@ -68,6 +92,18 @@ class Settings(BaseSettings):
             ):
                 raise ValueError("CORS origins must be exact loopback origins with a port.")
         return origins
+
+    @model_validator(mode="after")
+    def validate_auth(self):
+        if self.auth_enabled:
+            keys = [self.auth_jwt_secret, self.auth_digest_secret]
+            if any(key is None or len(key.get_secret_value().encode()) < 32 for key in keys):
+                raise ValueError("Authentication requires two independent strong secrets.")
+            if keys[0] == keys[1] or not self.auth_browser_origins:
+                raise ValueError("Configure distinct authentication secrets and browser origins.")
+            if self.auth_access_seconds >= self.auth_session_seconds:
+                raise ValueError("The access lifetime must be shorter than the session lifetime.")
+        return self
 
 
 def load_settings() -> Settings:

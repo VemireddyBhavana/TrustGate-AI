@@ -1,5 +1,13 @@
 # Test plan
 
+## Phase 4 text analysis verification
+
+The tests cover Unicode normalization, duplicate grouping and split reproducibility, genuine model fitting and JSON inference parity, absent or corrupted artifacts, currency extraction, context suppression, credential redaction, and offline URL parsing with DNS and socket calls blocked. Live tests verify real authenticated persistence, actor isolation, empty history, both result APIs, pagination, rate limits, rollback, unavailable dependencies, and retention indexes. Frontend tests use controlled API responses. The real Chrome run uses 14 synthetic challenge messages plus one rules-only submission during a missing-model restart. It checks every stored result and verifies data persists across restarts and that the second account cannot access it. [Browser results](scam-smoke-results.json) · [Held-out evaluation](scam-evaluation.json)
+
+## Phase 3 authentication verification
+
+Run `TestBackend` for the Phase 2 API regressions and password/token units, `TestDatabase` for the two live MongoDB modules, and `TestFrontend` for the status and account views. The authentication integration suite creates four collections with a unique scratch prefix in the dedicated development database and drops only those collections. Coverage includes unique/concurrent registration, Argon2id storage, cookies, CSRF/CORS, unauthenticated and cross-owner authorization, credential rotation and concurrent replay, rate limiting, revocation, reauthentication, and rollback when an audit write fails. Browser component tests use controlled HTTP responses. The Phase 3 Chrome smoke test exercised the actual Vite proxy, API and database with an isolated synthetic account.
+
 Phase 1 specifies test cases and expected outcomes. Application execution belongs to later phases. Use synthetic or consented inputs in a local or explicitly authorized staging environment. Use two owner accounts, a contact in a separate browser profile and inbox, a controllable clock, and a transaction-capable test MongoDB. Keep fixtures, accounts, and test environment credentials distinct from production systems. Never send real messages or perform actual transactions in the mandatory suite.
 
 ## Testing layers

@@ -3,10 +3,14 @@ name = "trustgate-ai-backend"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "argon2-cffi>=25,<26",
+    "email-validator>=2.2,<3",
     "fastapi>=0.115,<1",
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
     "pymongo>=4.13,<5",
+    "pyjwt>=2.10,<3",
+    "scikit-learn>=1.7,<2",
     "uvicorn>=0.34,<1",
 ]
 

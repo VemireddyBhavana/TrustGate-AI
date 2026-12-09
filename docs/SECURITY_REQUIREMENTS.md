@@ -1,5 +1,15 @@
 # Security requirements
 
+## Phase 4 implemented controls
+
+SR-04 and SR-05 cover owner checks on every scanner/history endpoint, strict typed input, scoped keyset pagination, CSRF for writes, and safe rendering. For SR-09, cap JSON at 32 KiB and normalized text at 8,000 characters, allow two concurrent CPU scans per process, and apply owner rate limits. SR-10 through SR-12 cover MongoDB validation, paired 90-day retention, audit linkage, and exclusion of raw text, credential values and URL addresses from persisted results. A failed write rolls back incident, result and audit together. Under SR-13, training accepts only a documented local dataset and inference loads bounded integrity-checked JSON. Submitted URLs are parsed without fetching or resolving them. Missing model, uncertain language, and database outage states remain explicit.
+
+## Phase 3 implementation status
+
+SR-01 through SR-05 are exercised by the Phase 3 password, JWT, cookie, CSRF, throttling, typed input, and owner-isolation tests. Login checks a dummy Argon2id hash for unknown users and responds with generic failures. Registration uses a small local common-password denylist without contacting a breach service. Under SR-02, a verified consumed refresh token revokes its session, including access backed by that session. Cross-tab Web Locks and per-tab single flight limit duplicate refresh attempts. Browsers without Web Locks can require a fresh sign-in after competing requests. Auth routes use exact Origin checks and session-bound CSRF for writes. The loopback prototype keeps Secure cookies and accepts no production runtime mode.
+
+The authentication subset of SR-08 and SR-12 links account creation, session rotation and revocation, and successful account writes to audit events inside MongoDB transactions. A failed required audit write rolls back the related mutation. MongoDB failures return sanitized `503` responses. The replica set and startup gate are covered under SR-10. Dependency, Git history, and ignore checks support SR-11 and SR-14. Contact verification, simulated payment rules, media and deployment controls remain planned.
+
 These controls protect the demo's **confidentiality** (private information stays private), **integrity** (only authorized changes take effect), and **availability** (the service degrades predictably). Controls marked optional apply before enabling the corresponding feature. Test IDs refer to the [test plan](TEST_PLAN.md).
 
 | ID | Control and acceptance criterion | Verification |

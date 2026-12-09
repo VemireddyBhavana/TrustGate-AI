@@ -1,5 +1,15 @@
 # Threat model
 
+## Phase 4 residual risks
+
+The message scanner protects history with owner predicates, signed cursors and safe `404` responses. Matched evidence is bounded and rendered as React text. Online URL access, arbitrary model executables, and full raw message storage are outside the implemented scanner. CPU slots, body caps, owner limits, checksummed JSON and database validation protect the processing path. A workstation user able to modify both the model and checksum remains a trusted-host risk. Other residual risks include adversarial wording, script ambiguity, limited rule dictionaries, and false negatives from applying a historical spam model to unfamiliar messages.
+
+## Phase 3 authentication mitigation status
+
+The local prototype exercises account-takeover controls through salted Argon2id, a dummy comparison for missing accounts, short signed access credentials, revocable sessions, session-bound CSRF, and persisted attempt limits. Registration duplicate responses can disclose whether a demo identifier is taken. Public registration would require revisiting that policy and adding identity proof. A stolen currently valid session is still usable until expiry or detection, and tokens from a verified replay revoke only the affected session. Workstation or signing-key compromise remains an operator recovery concern.
+
+Owner-scoped profile and session checks, authorization denial auditing, and reauthentication were verified. The application recognizes email identifiers without claiming ownership. MongoDB audit access and retention provide operational traceability. A database administrator with sufficient privileges can alter ordinary audit rows. Production key rotation, centralized audit protection, and physical account purge remain future work.
+
 Scope includes the browser, API, analysis pipeline, MongoDB, contact channel, and simulated decision state. Some surfaces apply only if optional media or live notifications are enabled. The examples describe what can go wrong and the defenses to verify in a controlled environment.
 
 ## Assets, actors, and boundaries

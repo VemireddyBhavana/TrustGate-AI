@@ -1,5 +1,19 @@
 # AI and evaluation plan
 
+## Phase 4 measured result
+
+Used the [verified UCI SMS Spam Collection](../datasets/manifest.json) with 5,574 original rows, 4,827 ham and 747 spam. Normalization, exact deduplication, and checks for conflicting labels left 5,144 rows in 4,974 groups. Near duplicates used stateless character cosine similarity at a 0.90 cutoff. Seed 42 produced split sizes of 3,086 training, 1,029 validation, and 1,029 held-out test rows. Each group appears in one split. TF-IDF features were fitted using the training split only.
+
+| Candidate | Validation spam F1 | Fit time on this workstation |
+| --- | ---: | ---: |
+| Word TF-IDF Logistic Regression | 0.9398 | 0.283 s |
+| Word and character TF-IDF Logistic Regression | 0.9465 | 0.905 s |
+| Word TF-IDF Complement Naive Bayes | 0.9091 | 0.194 s |
+
+The highest validation F1 selected word and character Logistic Regression. The untouched test matrix was `[[903, 1], [11, 114]]`, with 98.83% accuracy, 99.13% spam precision, 91.20% spam recall and 0.950 spam F1. The exported JSON was 2,157,104 bytes. Median inference was 3.72 ms and p95 was 5.65 ms for 1,029 local test predictions. A separate evaluation-only run reproduced the held-out classification metrics. Timings varied across runs. [Full machine-readable evaluation](scam-evaluation.json)
+
+The selected model identifies general English SMS spam. Hindi and Telugu have selected native and Romanized rule patterns. Supported dialects, classifier transfer to other message sources, and financial scam accuracy were unmeasured. A clearly synthetic 14-message functional challenge exercised the application and multilingual rules. The loader validates size, checksum, format, and pinned dependency versions before rebuilding transformers and parameters from JSON. Its checksum is a local integrity check. Restrict access to the artifact and sidecar together. [Synthetic browser results](scam-smoke-results.json) · [Training commands](DEVELOPMENT_SETUP.md#train-and-evaluate-the-sms-model)
+
 ## Tasks and implementation choices
 
 | Task | Planned approach | What it can establish |

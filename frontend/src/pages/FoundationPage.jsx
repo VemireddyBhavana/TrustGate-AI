@@ -1,4 +1,5 @@
 import useSystemStatus from '../hooks/useSystemStatus.js'
+import { Link } from 'react-router-dom'
 
 const backendStates = {
   checking: ['Checking', 'Waiting for a response from the local API.'],
@@ -42,11 +43,16 @@ export default function FoundationPage() {
       </header>
 
       <section className="intro" aria-labelledby="page-title">
-        <p className="phase-label">Phase 2 · Environment setup</p>
+        <p className="phase-label">Phase 4 · Message analysis</p>
         <h1 id="page-title">Stop Fraud Before Money Is Transferred.</h1>
         <p className="intro-description">
           A financial fraud prevention project that helps people pause and independently verify suspicious payment requests. This prototype uses simulated payments.
         </p>
+        <nav className="account-links" aria-label="Account">
+          <Link to="/scan">Scan a message</Link>
+          <Link className="retry-button" to="/login">Sign in</Link>
+          <Link to="/register">Create a demo account</Link>
+        </nav>
       </section>
 
       <section className="status-panel" aria-labelledby="services-title">

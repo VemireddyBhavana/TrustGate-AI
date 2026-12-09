@@ -1,6 +1,12 @@
 # Database design
 
-Eight planned MongoDB collections support the MVP and optional analysis. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use signed BSON `int64` minor units for INR, bounded by API policy. `?` denotes an optional field. Fields without a `?` are required. Types include `enum`, nullable types, and bounded typed embedded records. All example documents are synthetic illustrations.
+Phase 3 creates `users`, `sessions`, `audit_logs`, and `auth_rate_limits`. Phase 4 adds message `incidents` and `analysis_results`. Other business collections remain planned. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use integer minor units for INR, bounded by API policy. `?` denotes an optional field. Fields without a `?` are required. All example documents are synthetic illustrations.
+
+## Phase 4 message records
+
+MongoDB validators require owner, identifiers, schema version, timestamps and bounded summary fields. A message incident includes `kind=message`, `status=completed`, `source`, `analysis_id`, `preview`, `indicator_count`, and `is_demo_seed=false`. The linked analysis includes `result_version`, `ruleset_version`, and the structured `TextResult` serialized from a validated Pydantic model. The two collections contain no raw submitted message. Preview comes from a bounded cue or an explicit content-omitted label. URL results only store numbered characteristics and check status.
+
+The analyzer inserts incident, result and audit event in a transaction after checking the current owner and session. Aborted writes leave no completed history. Incident history indexes `(owner_id, created_at DESC, _id DESC)`. Results index unique `(incident_id, result_version)` and `(owner_id, incident_id, result_version DESC)`. Both have 90-day `purge_at` TTL indexes. Owner reads check `purge_at` directly and detail retrieval requires both live records. TTL cleanup is asynchronous. The Phase 4 local launcher adds `incident` to the known audit validator under the workspace administrator credentials. Later shared incident kinds will require explicit schema migrations.
 
 ## Conventions and access
 
@@ -11,16 +17,26 @@ Eight planned MongoDB collections support the MVP and optional analysis. Use BSO
 
 ## users
 
-Account, private profile, and bounded embedded session records. The owner can view and change allowed profile fields or request deletion. The auth service alone accesses password hashes and session secrets.
+Account and private profile. The owner can view and change allowed profile fields or request deletion. The auth service accesses password hashes. Separate session documents support per-session TTL expiration and owner-scoped revocation.
 
 | Field | Type and validation |
 | --- | --- |
 | `_id`, `email_normalized`, `password_hash` | ObjectId, bounded canonical email string, Argon2id encoded string. Preserve local-part semantics under the documented demo normalization policy. |
 | `display_name`, `locale`, `status` | Display name up to 80 characters, locale `en`, `hi`, `te`, and status `active` or `deleting`. |
 | `auth_version`, `guard_version`, `created_at`, `updated_at`, `delete_requested_at?`, `schema_version` | Nonnegative counters, UTC dates, and schema version. Version checks and a conditional guard write fence critical owner changes against session revocation/deletion. |
-| `sessions` | Array of ≤5 live session records with `sid`, `refresh_digest`, `refresh_key_id`, `csrf_digest`, `expires_at`, `created_at`, `last_reauth_at?`, and `generation`. The current digest is replaced atomically by refresh. Clean expired or revoked sessions in service logic. |
+| `email_verified`, `last_login_at?` | Ownership verification remains false in Phase 3. Last successful login is recorded in UTC. Account status also supports `disabled`. |
 
-Unique `email_normalized`. Index `status, delete_requested_at` for purge jobs. Private profile and restricted auth material. Keep an active account until owner deletion. Remove sessions on logout or expiry and delete owned data as described below.
+Unique `email_normalized`, plus `(status, delete_requested_at)` for future purge jobs. Retain private profile and restricted auth material. Logout revokes the session, and TTL removes its record at expiration.
+
+## sessions and auth_rate_limits
+
+`sessions` has a unique `_id` (the session identifier), `owner_id` referencing `users`, `auth_version`, `schema_version`, `created_at`, `last_activity_at`, `expires_at`, optional `last_reauth_at` and `revoked_at`, `generation`, `refresh_digest`, `csrf_digest`, and `spent_digests`. A session keeps at most 2,048 consumed refresh digests within the fixed seven-day lifetime. Login caps each account at five live sessions. The compound `(owner_id, revoked_at, expires_at)` index serves owner session queries, and a TTL index on `expires_at` assists cleanup. Authorization enforces expiry and revocation before TTL runs.
+
+`auth_rate_limits` has a unique keyed `_id` derived from a fixed time bucket, `count`, and an `expires_at` TTL index. The API increments the count atomically across workers. The records omit raw IP addresses and emails. Limits default to a 60-second window with five registration attempts per IP, five login attempts per account, five recent-password attempts per owner, ten refreshes per session, and an IP ceiling of twenty on login, reauthentication and refresh. A new window can admit another burst, and shared IPs can reach their ceiling together.
+
+## Phase 3 audit and schema enforcement
+
+The initializer creates strict JSON Schema validators and indexes for all four authentication collections. It refuses mismatched existing validators so changes can be reviewed as migrations. `audit_logs` has unique `event_key`, indexes on `(owner_id, created_at)` and `(target_type, target_id, created_at)`, and a 180-day `purge_at` TTL. The current validator allows auth, user and session targets and excludes raw request, password, token and address data. A later schema migration can add the planned business and contact events below.
 
 ## trusted_contacts
 
@@ -118,7 +134,7 @@ This abridged Extended JSON-style fixture illustrates references in all eight co
 
 ```json
 {
-  "users": {"_id": {"$oid": "000000000000000000000001"}, "email_normalized": "owner@example.invalid", "password_hash": "ARGON2ID_ENCODED_PLACEHOLDER", "display_name": "Demo Owner", "locale": "en", "status": "active", "auth_version": 1, "sessions": []},
+  "users": {"_id": {"$oid": "000000000000000000000001"}, "email_normalized": "owner@example.com", "password_hash": "ARGON2ID_ENCODED_PLACEHOLDER", "display_name": "Demo Owner", "locale": "en", "status": "active", "auth_version": 1, "email_verified": false},
   "trusted_contacts": {"_id": {"$oid": "000000000000000000000002"}, "owner_id": {"$oid": "000000000000000000000001"}, "display_name": "Demo Contact", "channel": "demo", "destination_hint": "d***@example.invalid", "destination_encrypted": "CIPHERTEXT_PLACEHOLDER", "destination_key_id": "DEMO_KEY_ID", "destination_digest": "LOOKUP_DIGEST_PLACEHOLDER", "status": "active", "activated_at": {"$date": "2026-12-08T09:00:00Z"}, "consented_at": {"$date": "2026-12-08T09:00:00Z"}, "contact_version": 1},
   "incidents": {"_id": {"$oid": "000000000000000000000003"}, "owner_id": {"$oid": "000000000000000000000001"}, "kind": "financial", "status": "completed", "eligibility_cutoff_at": {"$date": "2026-12-09T10:00:00Z"}, "created_at": {"$date": "2026-12-09T10:00:00Z"}, "is_demo_seed": true},
   "analysis_results": {"_id": {"$oid": "000000000000000000000004"}, "owner_id": {"$oid": "000000000000000000000001"}, "incident_id": {"$oid": "000000000000000000000003"}, "result_version": 1, "ruleset_version": "rules-v1", "score": 75, "band": "high", "coverage": "limited", "language": "en", "payment": {"beneficiary_id": {"$oid": "000000000000000000000006"}, "beneficiary_alias": "Demo Recipient", "currency": "INR", "amount_minor": {"$numberLong": "5000000"}}, "signals": [{"code": "transfer", "source": "financial", "weight": 20, "reason_code": "transfer_intent"}, {"code": "urgency", "source": "text", "weight": 15, "reason_code": "urgency"}, {"code": "secrecy", "source": "text", "weight": 20, "reason_code": "secrecy"}, {"code": "unfamiliar_beneficiary", "source": "financial", "weight": 20, "reason_code": "no_completed_history"}]},

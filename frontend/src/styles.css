@@ -91,3 +91,33 @@ body { min-width: 320px; }
 .status-pill span { display: block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .state-online, .state-available { color: #a9e6bc; }
 .state-unavailable, .state-timeout, .state-unknown { color: #ffd291; }
+.account-links { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.5rem; }
+.account-links a:not(.retry-button), .account-panel a { color: #a9e6bc; text-decoration: underline; }
+.account-shell { width: min(100% - 2rem, 34rem); margin: 2rem auto; }
+.account-panel { display: grid; gap: 1rem; margin-top: 2rem; padding: clamp(1rem, 5vw, 2rem); background: #17272d; border: 1px solid #35464a; border-radius: 16px; }
+.account-panel h1 { font-size: clamp(1.55rem, 6vw, 2.25rem); font-weight: 750; }
+.account-form, .profile-fields { display: grid; gap: .85rem; }
+.account-form label, .profile-fields dt { font-weight: 650; }
+.account-form input { display: block; width: 100%; padding: .7rem; margin-top: .3rem; border: 1px solid #718780; border-radius: 8px; background: #101b20; }
+.password-control { display: flex; align-items: center; gap: .5rem; }
+.password-control input { min-width: 0; margin-top: 0; }
+.password-control button { padding: .6rem .8rem; color: #a9e6bc; border: 1px solid #718780; border-radius: 8px; }
+.account-help { font-size: .9rem; color: #c4d1ce; }
+.account-error { color: #ffd291; }
+.profile-fields dd { overflow-wrap: anywhere; color: #c4d1ce; }
+.account-shell :focus-visible, .account-links a:focus-visible { outline: 3px solid #a9e6bc; outline-offset: 3px; }
+
+.scanner-workspace { margin-top: 1.5rem; }
+.scanner-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.scanner-nav a, .scanner-nav button { color: #a9e6bc; text-decoration: underline; }
+.scan-selectors { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+.account-form textarea, .account-form select { display: block; width: 100%; margin-top: .35rem; padding: .65rem; border-radius: 8px; border: 1px solid #718780; background: #101b20; }
+.account-form textarea { resize: vertical; }
+.scan-result h2 { font-size: 1.45rem; font-weight: 750; }
+.result-section { display: grid; gap: .45rem; overflow-wrap: anywhere; }
+.result-section h3 { color: #a9e6bc; font-weight: 700; }
+.result-section > ul:not(.finding-list) { padding-left: 1.2rem; list-style: disc; }
+.finding-list { display: grid; gap: .65rem; }
+.finding-list li { padding: .65rem .8rem; border: 1px solid #35464a; border-radius: 8px; overflow-wrap: anywhere; }
+.finding-level { margin-left: .65rem; color: #ffd291; font-size: .85rem; }
+.finding-evidence { color: #c4d1ce; font-style: italic; }

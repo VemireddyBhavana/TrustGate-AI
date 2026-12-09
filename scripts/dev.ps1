@@ -66,7 +66,11 @@ switch ($Action) {
         )
         Invoke-Npm @('ci', '--no-audit', '--no-fund')
     }
-    'Backend' { Invoke-Backend @('-m', 'app') }
+    'Backend' {
+        Require-Venv
+        Invoke-Tool $backendPython @((Join-Path $PSScriptRoot 'local_auth.py'))
+        Invoke-Backend @('-m', 'app')
+    }
     'Frontend' { Invoke-Npm @('run', 'dev') }
     { $_ -in 'DatabaseStart', 'DatabaseStop' } {
         Require-Venv

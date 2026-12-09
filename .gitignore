@@ -29,6 +29,7 @@ playwright-report/
 # Private development data and downloads
 /datasets/**
 !/datasets/README.md
+!/datasets/manifest.json
 uploads/
 mongo-data/
 demo-inbox/

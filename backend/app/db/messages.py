@@ -1,0 +1,160 @@
+from asyncio import Lock
+from datetime import timedelta
+
+from bson import ObjectId
+
+from app.db.auth import DATE, INT, OID, STRING, AuthStore, ensure_validated_collection, schema
+from app.security.tokens import now_utc
+
+RETENTION_DAYS = 90
+COMMON = {"_id": OID, "owner_id": OID, "schema_version": INT, "created_at": DATE, "purge_at": DATE}
+MESSAGE_VALIDATORS = {
+    "incidents": schema(
+        {
+            **COMMON,
+            "kind": {"enum": ["message"]},
+            "status": {"enum": ["completed"]},
+            "updated_at": DATE,
+            "eligibility_cutoff_at": DATE,
+            "source": {"enum": ["sms", "whatsapp", "email"]},
+            "is_demo_seed": {"enum": [False]},
+            "analysis_id": OID,
+            "preview": STRING,
+            "indicator_count": INT,
+        }
+    ),
+    "analysis_results": schema(
+        {
+            **COMMON,
+            "incident_id": OID,
+            "result_version": INT,
+            "ruleset_version": STRING,
+            "result": {"bsonType": "object"},
+        }
+    ),
+}
+
+
+class MessageStore:
+    def __init__(self, auth: AuthStore):
+        self.auth = auth
+        self.incidents = auth.database[f"{auth.prefix}incidents"]
+        self.results = auth.database[f"{auth.prefix}analysis_results"]
+        self.setup_lock = Lock()
+        self.initialized = False
+
+    async def initialize(self):
+        async with self.setup_lock:
+            if self.initialized:
+                return
+            for name, validator in MESSAGE_VALIDATORS.items():
+                await ensure_validated_collection(
+                    self.auth.database, f"{self.auth.prefix}{name}", validator
+                )
+            await self.incidents.create_index(
+                [("owner_id", 1), ("created_at", -1), ("_id", -1)], name="owner_incidents"
+            )
+            await self.results.create_index(
+                [("incident_id", 1), ("result_version", 1)],
+                unique=True,
+                name="incident_result_version",
+            )
+            await self.results.create_index(
+                [("owner_id", 1), ("incident_id", 1), ("result_version", -1)],
+                name="owner_incident_results",
+            )
+            for collection in (self.incidents, self.results):
+                await collection.create_index(
+                    "purge_at", expireAfterSeconds=0, name="message_retention"
+                )
+            self.initialized = True
+
+    async def persist(self, identity, source, result, preview, correlation):
+        owner = identity.user["_id"]
+        instant = now_utc()
+        now = instant.replace(microsecond=instant.microsecond // 1_000 * 1_000)
+        common = {
+            "owner_id": owner,
+            "created_at": now,
+            "schema_version": 1,
+            "purge_at": now + timedelta(days=RETENTION_DAYS),
+        }
+        iid, aid = ObjectId(), ObjectId()
+        incident = {
+            **common,
+            "_id": iid,
+            "kind": "message",
+            "status": "completed",
+            "updated_at": now,
+            "eligibility_cutoff_at": now,
+            "source": source,
+            "is_demo_seed": False,
+            "analysis_id": aid,
+            "preview": preview,
+            "indicator_count": len(result.signals),
+        }
+        analysis = {
+            **common,
+            "_id": aid,
+            "incident_id": iid,
+            "result_version": 1,
+            "ruleset_version": result.rulesetVersion,
+            "result": result.model_dump(),
+        }
+
+        async def save(tx):
+            if (
+                await self.auth.fence_account(identity.user, tx) is None
+                or await self.auth.live_session(
+                    identity.session["_id"],
+                    now_utc(),
+                    tx,
+                    owner=owner,
+                )
+                is None
+            ):
+                return False
+            await self.incidents.insert_one(incident, session=tx)
+            await self.results.insert_one(analysis, session=tx)
+            await self.auth.audit(
+                "message_analyzed",
+                correlation,
+                owner=owner,
+                target=iid,
+                target_type="incident",
+                tx=tx,
+            )
+            return True
+
+        return (incident, analysis) if await self.auth.transaction(save) else None
+
+    async def list_owned(self, identity, limit, before):
+        query = identity.owned({"purge_at": {"$gt": now_utc()}})
+        if before:
+            stamp, iid = before
+            query["$or"] = [
+                {"created_at": {"$lt": stamp}},
+                {"created_at": stamp, "_id": {"$lt": iid}},
+            ]
+        return (
+            await self.incidents.find(query)
+            .sort([("created_at", -1), ("_id", -1)])
+            .limit(limit + 1)
+            .to_list()
+        )
+
+    async def get_owned(self, identity, iid):
+        visible = {"purge_at": {"$gt": now_utc()}}
+        incident = await self.incidents.find_one(identity.owned(visible | {"_id": iid}))
+        if incident is None:
+            return None
+        analysis = await self.results.find_one(
+            identity.owned(
+                visible
+                | {
+                    "_id": incident["analysis_id"],
+                    "incident_id": iid,
+                }
+            )
+        )
+        return (incident, analysis) if analysis else None

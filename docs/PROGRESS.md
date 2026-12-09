@@ -1,6 +1,6 @@
 # Progress
 
-Project start · 2026-12-09 (Asia/Calcutta). Initial inspection found an empty workspace with no Git repository. Phase 1 established the design baseline. Phase 2 added the local startup and health-check foundation. The planned fraud-prevention features and evaluations are assigned to later phases.
+Project start · 2026-12-09 (Asia/Calcutta). Phases 1–3 established the design, local services and protected accounts. Phase 4 adds trained text classification, explainable rule findings, and saved owner-only analysis history.
 
 ## Phase status
 
@@ -8,9 +8,9 @@ Project start · 2026-12-09 (Asia/Calcutta). Initial inspection found an empty w
 | --- | --- | --- |
 | 1. Fundamentals, requirements and design | Complete | Design baseline and Phase 1 acceptance checks recorded below. |
 | 2. Environment and initialization | Complete | Local Git, locked dependencies, documented service startup and live transaction checks. |
-| 3. Backend, database and secure authentication | Pending approval | Private APIs, database invariants and auth/session tests. |
-| 4. Scam and social engineering detection | Pending | Explainable text rules and initial language fixtures. |
-| 5. Financial and beneficiary risk | Pending | INR and scoped simulation history analysis. |
+| 3. Backend, database and secure authentication | Complete | Local account APIs and screens, session security and verified MongoDB and browser flows. |
+| 4. Scam and social engineering detection | Complete | Trained English SMS spam model, offline cues, authenticated scanner and verified history. |
+| 5. Financial and beneficiary risk | Pending approval | INR and scoped simulation history analysis. |
 | 6. Audio analysis | Pending · optional implementation | Bounded speech processing and availability assessment. |
 | 7. Video analysis | Pending · optional implementation | Bounded video audio extraction and experiment review. |
 | 8. Central risk and decision engine | Pending | Rules version, coverage, and decision invariants. |
@@ -76,9 +76,51 @@ The documented setup and test commands are in [DEVELOPMENT_SETUP.md](DEVELOPMENT
 - Confirm which users will review Hindi/Telugu examples, which artifacts may be used, and whether small speech models meet the proposed budgets. Live email requires an approved provider and authorization for consented delivery.
 - The risk points, 24-hour contact cooling, 30-minute assessment window, rate limits, and retention are provisional demo defaults. Validate usability, resource needs, and applicable privacy requirements before public use.
 
-## Next checkpoint after Phase 3 approval
+## Phase 3 implementation and validation
 
-Phase 3 will add the account database model and validation/index setup, registration and session APIs, Argon2id password hashing, revocable JWT-based sessions, CSRF protection, owner-scoped authorization, and negative access tests. It will use the verified replica set and the [approved API design](API_DESIGN.md). See the [project plan](PROJECT_PLAN.md).
+- Verified GitHub `main` at the previously published Phase 2 commit `45342d0`. Before changes, Phase 2 passed all 19 backend, 4 live MongoDB, and 6 frontend tests. Reviewed all 13 original Phase 1 design files and parsed the six original and six new authentication diagrams with the local Mermaid parser.
+- Checked the reachable Git history and configuration templates for credential patterns without exposing credential values. Verified Git ignores local secrets, certificates, database files, environments, uploads, and caches. The check used a local pattern script because a dedicated history scanner was unavailable.
+- Installed pinned `argon2-cffi` `25.1.0`, `PyJWT` `2.15.1`, and `email-validator` `2.4.0`. Argon2id uses 19 MiB, two iterations, one lane, and a two-operation per-process limit. A ten-pair sequential workstation benchmark measured median **110.0 ms hash** and **112.2 ms verification** while validation work was running.
+- Implemented nine auth/profile operations, strict validators and indexes for `users`, `sessions`, `audit_logs` and `auth_rate_limits`, revocable JWT sessions, atomic rotation and replay revocation, owner scoping, Origin and CSRF checks, scoped rate limits, actionable audit events, and an account deletion marker with immediate access revocation. Browser pages cover registration, login and owner-only profile. Runtime views and status values come from actual application responses. Test credentials and examples are synthetic.
+
+| Check | Actual outcome |
+| --- | --- |
+| `pytest` with `TRUSTGATE_RUN_MONGODB_INTEGRATION=1` | 46 passed, 0 failed, 0 skipped. 32 non-database tests and 14 live MongoDB tests. The auth suite cleaned up isolated collections. |
+| `dev.ps1 TestFrontend`, `dev.ps1 Build`, `dev.ps1 Lint` | 15 frontend tests passed, 0 failed, 0 skipped. Vite build, ESLint and Ruff passed. |
+| Playwright with installed Chrome | Actual Vite proxy, FastAPI and MongoDB handled registration, Argon2id storage, secure cookies, sign-in, profile reload, refresh rotation, server-side logout and rejection of old credentials. A deliberate API stop displayed the unavailable state. The synthetic browser fixture was removed. |
+| `npm audit --json` and `pip-audit` | No known vulnerabilities reported in the checked project lockfiles. |
+
+Phase 3 retains unverified demo email IDs and uses a limited local common-password denylist. Public registration, password recovery, production deployment and key rotation, physical account purge, and stronger audit isolation remain future work. At the end of Phase 3 verification, GitHub was still at the Phase 2 checkpoint.
+
+**Change inventory.** Added backend `api/dependencies.py`, `api/routes/accounts.py`, `core/errors.py`, `db/auth.py`, `schemas/accounts.py`, `security/body_limit.py`, `security/passwords.py`, `security/tokens.py`, `services/auth.py`, `tests/test_accounts_mongo.py`, and `tests/test_auth_security.py`. Added frontend `Account.test.jsx`, `hooks/useAccount.js`, `pages/AccountPages.jsx`, and `services/auth.js`. Added `scripts/local_auth.py` and this phase's [authentication guide](AUTHENTICATION_GUIDE.md).
+
+Updated backend `.env.example`, `app/core/config.py`, `app/db/mongo.py`, `app/main.py`, `pyproject.toml`, and `requirements.txt`. Updated frontend `src/App.jsx`, `src/pages/FoundationPage.jsx`, `src/services/api.js`, and `src/styles.css`. Updated `scripts/dev.ps1`, `scripts/local_mongo.py`, `AGENTS.md`, `README.md`, and the architecture, API, database, security, threat, testing, development setup, and progress documents.
+
+## Phase 4 implementation and validation
+
+- Phase 1–3 checkpoint verification passed the 32 application, 14 live MongoDB, and 15 frontend regression tests. At Phase 4 preflight, GitHub `main` was at Phase 2 commit `45342d0`. Phases 3 and 4 changed shared files before publication, so the release includes both phases in one commit.
+- The [dataset manifest](../datasets/manifest.json) records the verified CC BY 4.0 UCI corpus, original download, 5,574 rows, and its checksums. Removed 430 duplicate rows and kept 5,144. Training compared word Logistic Regression, word-plus-character Logistic Regression, and word Complement Naive Bayes. Word-plus-character won by validation spam F1. Selected fit took 0.905 seconds. See the [measured evaluation](scam-evaluation.json) for splits, per-class metrics, confusion matrix, size, latency, and error analysis. Evaluation-only replay reproduced the classification metrics.
+- Installed scikit-learn 1.9.1 and its pinned dependencies, including NumPy 2.5.5 and SciPy 1.18.1. The app loads bounded, integrity-checked JSON parameters. It reports actual inference for supported English and uses explicit unavailable or unevaluated states elsewhere. Hindi and Telugu rules cover selected native and Romanized phrases. A real or synthetic benchmark for their classifier accuracy was outside this model's scope.
+- Text requests produce security rule findings and redacted evidence, INR mentions, credential-disclosure cues, offline URL characteristics, limitations, and recommended actions. Owner-only history comes from transactional incident, analysis and audit writes. The scoped migration adds the incident audit target to the recognized Phase 3 validator. The matched records have 90-day retention.
+
+| Check | Actual result |
+| --- | --- |
+| Backend application and unit tests | 55 passed, 0 failed, 0 skipped. Ran `python -m pytest -m 'not mongodb'` in `backend`. |
+| Live MongoDB tests | 19 passed, 0 failed, 0 skipped. Ran `dev.ps1 TestDatabase` with the locally trained artifact. |
+| Frontend tests | 22 passed, 0 failed, 0 skipped using `dev.ps1 TestFrontend`. |
+| Chrome integration | 14 supported challenge cases and one rules-only fallback wrote actual records. A second user got empty history and `404` for the first user's incidents. MongoDB outage returned `503`. All 15 records survived service restarts and the test fixtures were removed. |
+| Build and security | Ruff, ESLint, Vite production build, `npm audit --json`, and `pip-audit` passed. Both dependency audits reported zero known vulnerabilities. Git ignore and pattern-based secret checks passed. |
+| Mermaid | Parsed 15 diagrams, including the three new scanner diagrams. |
+
+The [sanitized browser report](scam-smoke-results.json) records actual classifications and rule codes on synthetic messages. The emergency transfer and possible bank impersonation fixtures received a ham classification. Their separate rules still detected the relevant cues. The English model's benchmark measures SMS spam performance. Native-speaker review, independent real-world fraud evaluation, and final combined risk scoring remain future work.
+
+**Created.** `backend/app/analysis/model.py`, `preprocess.py`, `rules.py`, `scanner.py`, and `training.py` in that package. `backend/app/api/routes/messages.py`, `backend/app/db/messages.py`, `backend/app/schemas/messages.py`, `backend/app/services/messages.py`. `backend/tests/test_message_rules.py`, `test_messages_mongo.py`, `test_spam_training.py`, and `fixtures/message_challenge.json` under `backend/tests`. `frontend/src/pages/MessagePages.jsx`, `frontend/src/MessagePages.test.jsx`, `datasets/README.md`, `datasets/manifest.json`, `docs/SCAM_DETECTION_GUIDE.md`, `docs/scam-evaluation.json`, and `docs/scam-smoke-results.json`. The downloaded dataset and generated model remain in ignored local storage.
+
+**Modified.** `.gitignore`, `AGENTS.md`, `README.md`, `backend/.env.example`, `backend/app/core/config.py`, `backend/app/db/auth.py`, `backend/app/main.py`, `backend/app/security/body_limit.py`, `backend/pyproject.toml`, `backend/requirements.txt`, `frontend/src/App.jsx`, `frontend/src/pages/AccountPages.jsx`, `frontend/src/pages/FoundationPage.jsx`, `frontend/src/services/auth.js`, `frontend/src/styles.css`, and `scripts/local_mongo.py`. Updated `docs/API_DESIGN.md`, `DATABASE_DESIGN.md`, `AI_MODEL_PLAN.md`, `SECURITY_REQUIREMENTS.md`, `THREAT_MODEL.md`, `TEST_PLAN.md`, `DEVELOPMENT_SETUP.md`, and `PROGRESS.md` in `docs/`.
+
+## Next checkpoint after Phase 5 approval
+
+Phase 5 will validate structured INR details, add owner-scoped simulated beneficiary and history checks, and test financial risk indicators against actual simulation records. Phase 4 extracts wording and amount mentions. See the [project plan](PROJECT_PLAN.md).
 
 ## Change history
 
@@ -86,3 +128,5 @@ Phase 3 will add the account database model and validation/index setup, registra
 | --- | --- |
 | 2026-12-09 | Inspected the workspace, created all Phase 1 design documents, and passed the documentation acceptance checks. |
 | 2026-12-09 | Validated all six Phase 1 diagrams with Mermaid. Initialized local Git and verified the Phase 2 frontend, backend and MongoDB transaction workflow. |
+| 2026-12-09 | Implemented and verified Phase 3 authentication against the local replica set and Chrome. |
+| 2026-12-09 | Trained and evaluated the Phase 4 SMS spam model and verified message analysis and incident history in Chrome. |

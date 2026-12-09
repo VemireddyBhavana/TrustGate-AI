@@ -1,6 +1,20 @@
 # Planned REST API
 
-Base path `/api/v1`. All endpoints below are proposed. Use JSON unless marked multipart and HTTPS on the app origin. ISO 8601 UTC timestamps end in `Z`. An `Id` is an opaque ObjectId string, never a substitute for access control. API fields use camel case. Persist validated schemas using the conventions in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+Base path `/api/v1`. Health, readiness, authentication, profile, text analysis and message history are implemented locally. Other endpoints remain planned. Use JSON unless marked multipart and HTTPS for any future hosted app origin. ISO 8601 UTC timestamps end in `Z`. An `Id` is an opaque ObjectId string. API fields use camel case. Persist validated schemas using the conventions in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+
+## Phase 4 text endpoints
+
+| Method and path | Access | Response |
+| --- | --- | --- |
+| `POST /analysis/messages` | Owner session, allowed Origin, and session CSRF | `201 Incident` with `latestAnalysis`. Takes `source`, `text`, optional `languageHint`. Enforces 8,000 Unicode characters and 32 KiB JSON body. |
+| `GET /analysis/messages/availability` | Owner | `200` with `status`, `version`, `purpose`, and `ruleVersion`. |
+| `GET /incidents` | Owner | `200 {items,nextCursor}` sorted newest first, with evidence-only `preview` and `indicatorCount`. Current filters are `kind=message` and `status=completed`. |
+| `GET /incidents/{id}` | Owner | `200` with the saved incident and analysis. |
+| `GET /incidents/{id}/analysis` | Owner | `200` with the saved analysis. |
+
+The text result includes `rulesetVersion`, `language`, `detectedLanguages`, `coverage`, `signals`, `checks`, `financialIntent`, `credentialDisclosure`, `amounts`, `candidateAmountMinor`, `amountAmbiguous`, `links`, `limitations`, and `recommendations`. Each rule records its category, explanation, bounded evidence, language pattern and version. Offsets refer to the normalized message where applicable. Link details use numbered evidence with no stored address. `modelEvidence` reports `available`, `unavailable`, `inconclusive`, or `not_evaluated` with version, label, uncalibrated spam score, and interpretation as applicable. The shared combined `score` and `band` fields stay null until Phase 8.
+
+Missing and cross-owner records have the same `404` response. Cursors are signed and scoped to the account. Invalid cursors receive `400`, invalid bodies receive `413`, `415` or `422`, request limits receive `429`, and a busy scanner or failed storage transaction returns `503`. Private responses use `Cache-Control: no-store`. The approved incident API has no owner delete endpoint in Phase 4. Retention applies in MongoDB and in every read query.
 
 ## Protocol and access
 
@@ -15,7 +29,7 @@ Base path `/api/v1`. All endpoints below are proposed. Use JSON unless marked mu
 
 | Type | Fields |
 | --- | --- |
-| `Profile` | `id`, `email`, `displayName` (1–80 chars), `locale` (`en`, `te`, `hi`), `createdAt`. |
+| `Profile` | `id`, `email`, `displayName` (1–80 chars), `locale` (`en`, `te`, `hi`), `emailVerified` (currently false), `createdAt`. |
 | `SessionView` | `profile:Profile`, `accessExpiresAt`, `sessionExpiresAt`. Send authentication and CSRF cookies through response headers. |
 | `Analysis` | `id`, `resultVersion`, `rulesetVersion`, `score:int\|null`, `band:low\|medium\|high\|null`, `coverage:usable\|limited`, `language:en\|te\|hi\|mixed\|unknown`, `signals:[{code,source,weight,reason}]`, `checks:[{code,status,reason}]`, `recommendations:[{code,text}]`, optional `candidateAmountMinor:int\|null`, `amountAmbiguous:bool`, `payment:Payment`, `modelEvidence:[{artifactId,status,indicator?}]`. Material candidate amounts derive from allowed structured values. The API maps stored reason codes to localized safe templates. |
 | `Payment` | `currency:"INR"`, `amountMinor:int` (`1`–`100000000`), `beneficiaryId:Id`, `beneficiaryAlias` (1–60 characters, simulated). |
@@ -27,10 +41,11 @@ Base path `/api/v1`. All endpoints below are proposed. Use JSON unless marked mu
 | `Simulation` | `id`, `incidentId`, `assessmentId`, `payment:Payment`, `state`, `stateVersion:int`, `gate`, `reasonCode`, `verificationId?`, `assessmentValidUntil`, `createdAt`, `updatedAt`, `isDemoSeed`, `simulation:true`. Expose a stale `ready_for_review` hold as effective `paused` with reason and same version until state maintenance. |
 | `Dashboard` | `from`, `to`, `totalAnalyzed`, `highRisk`, `riskDistribution:{low,medium,high,unassessed}`, `pendingVerifications`, `confirmedVerifications`, `deniedVerifications`, `pausedSimulations`, `includesDemoSeed`, `recommendationCodes:string[]`. All counts are integers. |
 
-## Authentication and users
+## Authentication and users (implemented)
 
 | Method and path | Access | Request → success | Key errors |
 | --- | --- | --- | --- |
+| `GET /auth/csrf` | Public | No body → `200 {csrfToken}` with a signed challenge cookie. Anonymous POSTs require the challenge in `X-CSRF-Token`, its cookie, and an allowed exact Origin. | `403`, `503`. |
 | `POST /auth/register` | Public | `{email,password,displayName,locale?}` → `201 {status:"registered"}`. Normalize email, validate password bounds of 15–128 characters plus a 512-byte limit, and use a controlled demo email namespace. | `409 registration_unavailable` safe duplicate response, `422`, `429`. |
 | `POST /auth/login` | Public | `{email,password}` → `200 SessionView` and access, refresh, and CSRF cookies. | `401 invalid_credentials`, `429`. |
 | `POST /auth/refresh` | Refresh | Empty body → `200 SessionView` and new access/refresh cookies, atomic rotation within the existing fixed expiry window. | `401` for expired/replayed refresh, `403`, `429`. |
@@ -38,9 +53,9 @@ Base path `/api/v1`. All endpoints below are proposed. Use JSON unless marked mu
 | `POST /auth/reauthenticate` | Owner | `{password}` → `200 {recentUntil}`. | `401`, `403`, `429`. |
 | `GET /users/me` | Owner | No body → `200 Profile`. | `401`. |
 | `PATCH /users/me` | Owner | `{displayName?,locale?}` with at least one field → `200 Profile`. | `401`, `403`, `422`. |
-| `DELETE /users/me` | Recent | No body → `202 {status:"deleting"}`, revoke access immediately and schedule data purge. | `401`, `403`, `503`. |
+| `DELETE /users/me` | Recent | No body → `202 {status:"deleting"}`. Mark the account and revoke its sessions immediately. The deletion timestamp flags the planned purge worker. | `401`, `403`, `503`. |
 
-The MVP email field is a demo login identifier. Account email changes, password recovery, and public account registration require separate design. Contact channel ownership is proven independently under the enrollment workflow.
+The login identifier is limited to the `example.com`, `example.org`, and `example.net` domains. The API preserves local-part case, normalizes the domain, and performs syntax validation without contacting an email server. Account email changes, email verification, password recovery, and public registration require separate design. Auth write bodies are limited to 8 KiB. A refresh replay revokes the affected session, and a `429` response includes `Retry-After`. Session listing and arbitrary session revocation are outside the owner HTTP contract. The reusable service scopes revocation by owner for future endpoints.
 
 ## Analysis and beneficiary risk
 

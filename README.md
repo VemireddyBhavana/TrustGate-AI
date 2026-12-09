@@ -26,7 +26,7 @@ The proposed stack is React and Vite, Tailwind CSS, React Router, Recharts, and 
 
 ## Development status and roadmap
 
-Phase 2 adds a local React prototype and a FastAPI service with health and database readiness endpoints. The fraud-prevention features above remain planned. [Progress](docs/PROGRESS.md)
+Phase 4 adds authenticated message scanning and incident history. Each scan runs a trained English SMS spam classifier where supported, checks message wording and links offline, and stores bounded evidence in MongoDB. Selected Hindi and Telugu cues have rule coverage. Later phases cover beneficiary analysis, payment decisions, and other modalities. [Progress](docs/PROGRESS.md)
 
 1. Cybersecurity fundamentals, requirements, and system design
 2. Environment setup and project initialization
@@ -62,6 +62,14 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Fron
 ```
 
 Use the same script with `TestBackend`, `TestDatabase`, `TestFrontend`, `Lint`, `Build`, or `Check`. The database suite requires the running workspace replica set. Stop Vite and FastAPI with `Ctrl+C` in their terminals, then run `DatabaseStop` to preserve the local database files for the next session. [Testing and troubleshooting](docs/DEVELOPMENT_SETUP.md#check-and-test)
+
+Open `/register` and enter a demo email under `example.com`, `example.net`, or `example.org`, plus a passphrase of at least 15 characters. Then sign in at `/login` and view `/profile`. The Backend command creates local authentication keys inside the ignored, access-controlled `.local/auth` folder. The prototype uses demo login identifiers with unverified email ownership. [Authentication guide](docs/AUTHENTICATION_GUIDE.md)
+
+## Scan a message
+
+Use `/scan` to submit a message and `/incidents` to reopen stored results. English SMS spam predictions use the locally trained model. The scores are uncalibrated. English input from other sources gets a dataset limitation, and Hindi, Telugu, mixed, or uncertain input gets partial rule coverage. The scanner analyzes links offline. It stores only result data and bounded evidence. [Scanner guide](docs/SCAM_DETECTION_GUIDE.md)
+
+To enable model predictions, obtain the official UCI dataset, verify its checksum, and train the local artifact with the commands in the setup guide. The scanner reports rule findings and an unavailable model status if the artifact is absent or unverified. [Dataset manifest](datasets/manifest.json) · [Training and evaluation commands](docs/DEVELOPMENT_SETUP.md#train-and-evaluate-the-sms-model)
 
 ## Limitations and responsible use
 

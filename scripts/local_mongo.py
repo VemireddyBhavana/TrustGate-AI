@@ -8,6 +8,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
@@ -29,8 +30,8 @@ ADMIN_USER = "trustgate_local_admin"
 APP_USER = "trustgate_local_app"
 
 
-def private_directory() -> None:
-    LOCAL.mkdir(parents=True, exist_ok=True)
+def private_directory(directory: Path = LOCAL) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
     user = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"], text=True)
     sid = user.strip().rsplit(",", 1)[-1].strip('"')
     if not sid.startswith("S-1-"):
@@ -38,7 +39,7 @@ def private_directory() -> None:
     subprocess.run(
         [
             "icacls.exe",
-            str(LOCAL),
+            str(directory),
             "/inheritance:r",
             "/grant:r",
             f"*{sid}:(OI)(CI)F",
@@ -231,6 +232,7 @@ async def provision_users(credentials: dict[str, str]) -> None:
                 )
     async with open_client(ADMIN_USER, credentials["admin"]) as admin:
         db = admin[DATABASE]
+        await migrate_incident_audit(db)
         users = await db.command("usersInfo", APP_USER)
         if not users["users"]:
             await db.command("createUser", APP_USER, pwd=credentials["app"], roles=["readWrite"])
@@ -241,6 +243,19 @@ async def provision_users(credentials: dict[str, str]) -> None:
         APP_ENV,
         f'MONGODB_URI="{uri}"\nMONGODB_DATABASE={DATABASE}\nMONGODB_TLS_CA_FILE="{CA.as_posix()}"\n',
     )
+
+
+async def migrate_incident_audit(database) -> None:
+    # Only upgrade the known Phase 3 validator in the dedicated workspace database.
+    sys.path.insert(0, str(ROOT / "backend"))
+    try:
+        from app.db.auth import LEGACY_AUDIT_VALIDATOR, VALIDATORS
+    finally:
+        sys.path.pop(0)
+    info = await database.command("listCollections", filter={"name": "audit_logs"})
+    rows = info["cursor"]["firstBatch"]
+    if rows and rows[0].get("options", {}).get("validator") == LEGACY_AUDIT_VALIDATOR:
+        await database.command("collMod", "audit_logs", validator=VALIDATORS["audit_logs"])
 
 
 async def start(mongod: str | None) -> None:

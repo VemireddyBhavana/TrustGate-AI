@@ -15,7 +15,9 @@ class Database:
             settings.mongodb_uri.get_secret_value(),
             connect=False,
             serverSelectionTimeoutMS=1500,
+            timeoutMS=5000,
             tls=True,
+            tz_aware=True,
             **tls_options,
         )
         self.database = self.client[settings.mongodb_database]

@@ -8,18 +8,42 @@ anyio==4.16.0
     # via
     #   fastapi
     #   starlette
+argon2-cffi==25.1.0
+    # via trustgate-ai-backend (backend/pyproject.toml)
+argon2-cffi-bindings==26.2.0
+    # via argon2-cffi
+cffi==2.1.1
+    # via argon2-cffi-bindings
 click==8.5.1
     # via uvicorn
+cloudpickle==3.1.3
+    # via joblib
 dnspython==2.9.2
-    # via pymongo
+    # via
+    #   email-validator
+    #   pymongo
+email-validator==2.4.0
+    # via trustgate-ai-backend (backend/pyproject.toml)
 fastapi==0.166.0
     # via trustgate-ai-backend (backend/pyproject.toml)
 h11==0.16.0
     # via uvicorn
 idna==3.21
-    # via anyio
+    # via
+    #   anyio
+    #   email-validator
+joblib==1.6.0
+    # via scikit-learn
+narwhals==2.31.0
+    # via scikit-learn
+numpy==2.5.5
+    # via
+    #   scikit-learn
+    #   scipy
 opentelemetry-api==1.46.1
     # via fastapi
+pycparser==3.12
+    # via cffi
 pydantic==2.14.4
     # via
     #   trustgate-ai-backend (backend/pyproject.toml)
@@ -29,12 +53,20 @@ pydantic-core==2.50.5
     # via pydantic
 pydantic-settings==2.16.4
     # via trustgate-ai-backend (backend/pyproject.toml)
+pyjwt==2.15.1
+    # via trustgate-ai-backend (backend/pyproject.toml)
 pymongo==4.20.2
     # via trustgate-ai-backend (backend/pyproject.toml)
 python-dotenv==1.2.4
     # via pydantic-settings
+scikit-learn==1.9.1
+    # via trustgate-ai-backend (backend/pyproject.toml)
+scipy==1.18.1
+    # via scikit-learn
 starlette==1.10.0
     # via fastapi
+threadpoolctl==3.8.0
+    # via scikit-learn
 typing-extensions==4.16.0
     # via
     #   anyio

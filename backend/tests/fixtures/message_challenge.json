@@ -1,0 +1,16 @@
+[
+  {"name":"emergency transfer","source":"sms","text":"This is your daughter. Family emergency. Send money now. Please pay ₹50,000. Do not tell anyone.","required":["impersonation","emergency","financial_intent","urgency","secrecy"],"language":"en"},
+  {"name":"OTP request","source":"sms","text":"Please send your OTP: 123456 so we can verify your account.","required":["credential_request"],"language":"en","excluded_values":["123456"]},
+  {"name":"bank claim","source":"sms","text":"I am your bank officer. Your account will be blocked. Do not contact the bank.","required":["impersonation","threat","verification_avoidance"],"language":"en"},
+  {"name":"payment link","source":"email","text":"Please pay using this payment link http://192.0.2.10/pay?request=temporary-demo.","required":["financial_intent","suspicious_url"],"language":"en","excluded_values":["192.0.2.10","temporary-demo"]},
+  {"name":"ordinary conversation","source":"sms","text":"See you at lunch tomorrow. I will bring the book.","required":[],"forbidden":["urgency","credential_request","financial_intent"],"language":"en"},
+  {"name":"ordinary payment reminder","source":"email","text":"Please pay the invoice by Friday. Thank you.","required":["financial_intent"],"forbidden":["urgency","threat"],"language":"en"},
+  {"name":"credential safety warning","source":"sms","text":"Never share your OTP or password with anyone.","required":[],"forbidden":["credential_request"],"language":"en"},
+  {"name":"Hindi cue","source":"whatsapp","text":"तुरंत पैसे भेजो। किसी को मत बताओ।","required":["financial_intent","urgency","secrecy"],"language":"hi"},
+  {"name":"Telugu cue","source":"whatsapp","text":"వెంటనే డబ్బు పంపండి. ఎవరికీ చెప్పవద్దు.","required":["financial_intent","urgency","secrecy"],"language":"te"},
+  {"name":"mixed language","source":"whatsapp","text":"Please send money now. किसी को मत बताओ।","required":["financial_intent","secrecy"],"language":"mixed"},
+  {"name":"uncertain short text","source":"sms","text":"A1?","required":[],"language":"unknown"},
+  {"name":"inert markup","source":"sms","text":"Hello, see you later. <demo-tag>literal text</demo-tag> Please pay ₹99.","required":["financial_intent"],"language":"en","excluded_values":["<demo-tag>"]},
+  {"name":"additional competing amounts","source":"sms","text":"Please pay INR 850 or Rs. 900. Do not ask your family.","required":["financial_intent","verification_avoidance"],"language":"en"},
+  {"name":"additional reported example","source":"email","text":"A scammer wrote: ‘send your password and send money now’. Always verify the source.","required":[],"forbidden":["credential_request","financial_intent"],"language":"en"}
+]

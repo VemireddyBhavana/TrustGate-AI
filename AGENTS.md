@@ -24,6 +24,10 @@ TrustGate AI is an educational financial cybersecurity project. Its purpose is t
 
 ## Security and evidence
 
+- Show live service responses or records created by the running application in normal user views. Use empty or unavailable states when records or services are missing. Keep generated fixtures in tests and clearly identified examples in documentation. Payment records always come from the simulator.
+- Keep trained-model output, rule findings, and evaluation results separately labeled. Run actual inference on submitted content when an integrity-checked model supports it. Report missing models or unsupported languages explicitly. Use verified datasets and held-out evaluation for any performance claims.
+- Keep access and refresh credentials in Secure, HttpOnly `__Host-` cookies. Match exact origins and validate CSRF for browser writes. Check active user and session state on each protected request. Serialize browser refreshes, revoke a verified replay, and use MongoDB transactions for critical session changes and their audit events.
+
 - Enforce the controls in `docs/SECURITY_REQUIREMENTS.md`. Treat submitted content, files, URLs, model outputs, and provider responses as untrusted. Prevent executable upload handling and automatic fetching of suspicious links. Keep authorization and decision policy independent of AI outputs.
 - Never hardcode secrets or store raw passwords, OTPs, or banking credentials. Keep secrets, request contents, media, and contact details out of telemetry. Use data minimization and expire short-lived material server-side.
 - Use `docs/TEST_PLAN.md` for applicable unit, integration, security, and end-to-end checks. Test authorization, denied paths, replay resistance, and concurrent changes for any affected feature. Use only authorized environments and synthetic or consented data.

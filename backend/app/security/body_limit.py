@@ -1,0 +1,66 @@
+from starlette.datastructures import Headers, MutableHeaders
+
+from app.core.errors import safe_error
+
+
+class AuthRequestLimits:
+    def __init__(self, app, prefix: str):
+        self.app = app
+        self.prefixes = (
+            f"{prefix}/auth/",
+            f"{prefix}/users/",
+            f"{prefix}/analysis/",
+            f"{prefix}/incidents/",
+        )
+        self.incidents = f"{prefix}/incidents"
+        self.messages = f"{prefix}/analysis/messages"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not (
+            scope["path"].startswith(self.prefixes) or scope["path"] == self.incidents
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        async def private_response(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        if scope["method"] in {"POST", "PATCH", "DELETE"}:
+            limit = 32_768 if scope["path"].rstrip("/") == self.messages else 8192
+            body = bytearray()
+            while True:
+                chunk = await receive()
+                if chunk["type"] == "http.disconnect":
+                    return
+                part = chunk.get("body", b"")
+                if len(body) + len(part) > limit:
+                    await safe_error(
+                        413, "request_too_large", "The request exceeds the size limit."
+                    )(scope, receive, private_response)
+                    return
+                body.extend(part)
+                if not chunk.get("more_body", False):
+                    break
+            media_type = (
+                Headers(scope=scope).get("content-type", "").partition(";")[0].strip().lower()
+            )
+            if body and media_type != "application/json":
+                await safe_error(415, "unsupported_media_type", "Use a JSON request body.")(
+                    scope, receive, private_response
+                )
+                return
+
+            async def buffered():
+                nonlocal body
+                if body is None:
+                    return await receive()
+                message = {"type": "http.request", "body": bytes(body), "more_body": False}
+                body = None
+                return message
+
+            await self.app(scope, buffered, private_response)
+            return
+        await self.app(scope, receive, private_response)

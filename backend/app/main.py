@@ -1,45 +1,53 @@
-from collections.abc import Mapping
 from contextlib import asynccontextmanager
-from uuid import uuid4
 
+from anyio import to_thread
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.routes.system import router
+from app.analysis.scanner import Scanner
+from app.api.routes import accounts, messages, system
 from app.core.config import Settings, load_settings
+from app.core.errors import ApiError, safe_error
 from app.core.logging import logger
+from app.db.auth import AuthStore
 from app.db.mongo import Database
+from app.security.body_limit import AuthRequestLimits
+from app.services.auth import AuthService
+from app.services.messages import MessageService
 
 
-def safe_error(
-    status: int, code: str, message: str, headers: Mapping[str, str] | None = None
-) -> JSONResponse:
-    correlation_id = uuid4().hex
-    if status >= 500:
-        logger.error("api_error", extra={"correlation_id": correlation_id})
-    return JSONResponse(
-        status_code=status,
-        content={"error": {"code": code, "message": message, "correlationId": correlation_id}},
-        headers={**(headers or {}), "Cache-Control": "no-store"},
-    )
-
-
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, auth_collection_prefix: str = "") -> FastAPI:
     config = settings if settings is not None else load_settings()
+    if auth_collection_prefix and config.app_env != "test":
+        raise ValueError("Custom authentication collection prefixes are for isolated tests.")
+    prefix = f"/api/{config.api_version}"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.database = None
+        app.state.auth_service = None
+        app.state.message_service = None
         if config.mongodb_uri is not None:
             try:
                 app.state.database = Database(config)
             except (PyMongoError, ValueError):
                 logger.warning("database_configuration_unavailable")
+        if config.auth_enabled and app.state.database is not None:
+            app.state.auth_service = AuthService(
+                AuthStore(app.state.database.database, auth_collection_prefix),
+                config,
+            )
+            scanner = await to_thread.run_sync(Scanner, config.scam_model_path)
+            app.state.message_service = MessageService(scanner, app.state.auth_service)
+            if await app.state.database.is_ready():
+                try:
+                    await app.state.auth_service.initialize()
+                except (PyMongoError, RuntimeError):
+                    logger.warning("auth_database_unavailable")
         logger.info("api_started")
         try:
             yield
@@ -58,14 +66,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     local_hosts = ["127.0.0.1", "localhost"]
     if config.app_env == "test":
         local_hosts.append("testserver")
+    app.add_middleware(AuthRequestLimits, prefix=prefix)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=local_hosts)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=config.cors_allowed_origins,
-        allow_credentials=False,
-        allow_methods=["GET"],
-        allow_headers=["Accept"],
+        allow_credentials=config.auth_enabled and bool(config.cors_allowed_origins),
+        allow_methods=["GET", "POST", "PATCH", "DELETE"] if config.auth_enabled else ["GET"],
+        allow_headers=["Accept", "Content-Type", "X-CSRF-Token"],
     )
+
+    @app.exception_handler(ApiError)
+    async def api_error(_request: Request, exc: ApiError):
+        return safe_error(exc.status, exc.code, exc.message, exc.headers, exc.correlation)
+
+    @app.exception_handler(PyMongoError)
+    async def database_error(request: Request, _exc: PyMongoError):
+        return safe_error(
+            503,
+            "database_unavailable",
+            "Please try again shortly.",
+            correlation=getattr(request.state, "auth_correlation", None),
+        )
 
     @app.exception_handler(HTTPException)
     async def http_error(_request: Request, exc: HTTPException):
@@ -81,5 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def internal_error(_request: Request, _exc: Exception):
         return safe_error(500, "service_error", "The service encountered an error.")
 
-    app.include_router(router, prefix=f"/api/{config.api_version}")
+    app.include_router(system.router, prefix=prefix)
+    app.include_router(accounts.router, prefix=prefix)
+    app.include_router(messages.router, prefix=prefix)
     return app

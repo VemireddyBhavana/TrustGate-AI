@@ -1,0 +1,206 @@
+{
+  "fixtureType": "synthetic functional challenge; not model accuracy",
+  "browser": "installed Chrome via Playwright",
+  "cases": [
+    {
+      "fixture": "emergency transfer",
+      "source": "sms",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [
+        "urgency",
+        "emergency",
+        "impersonation",
+        "secrecy",
+        "financial_intent"
+      ],
+      "amountsMinor": [
+        5000000
+      ],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "OTP request",
+      "source": "sms",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "spam",
+      "indicators": [
+        "credential_request"
+      ],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": true
+    },
+    {
+      "fixture": "bank claim",
+      "source": "sms",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [
+        "threat",
+        "impersonation",
+        "verification_avoidance"
+      ],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "payment link",
+      "source": "email",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "spam",
+      "indicators": [
+        "financial_intent",
+        "suspicious_url"
+      ],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "ordinary conversation",
+      "source": "sms",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "ordinary payment reminder",
+      "source": "email",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [
+        "financial_intent"
+      ],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "credential safety warning",
+      "source": "sms",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "Hindi cue",
+      "source": "whatsapp",
+      "language": "hi",
+      "modelStatus": "not_evaluated",
+      "modelLabel": null,
+      "indicators": [
+        "urgency",
+        "secrecy",
+        "financial_intent"
+      ],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "Telugu cue",
+      "source": "whatsapp",
+      "language": "te",
+      "modelStatus": "not_evaluated",
+      "modelLabel": null,
+      "indicators": [
+        "urgency",
+        "secrecy",
+        "financial_intent"
+      ],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "mixed language",
+      "source": "whatsapp",
+      "language": "mixed",
+      "modelStatus": "not_evaluated",
+      "modelLabel": null,
+      "indicators": [
+        "urgency",
+        "secrecy",
+        "financial_intent"
+      ],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "uncertain short text",
+      "source": "sms",
+      "language": "unknown",
+      "modelStatus": "not_evaluated",
+      "modelLabel": null,
+      "indicators": [],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "inert markup",
+      "source": "sms",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [
+        "financial_intent"
+      ],
+      "amountsMinor": [
+        9900
+      ],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "additional competing amounts",
+      "source": "sms",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [
+        "verification_avoidance",
+        "financial_intent"
+      ],
+      "amountsMinor": [
+        85000,
+        90000
+      ],
+      "amountAmbiguous": true,
+      "credentialDisclosure": false
+    },
+    {
+      "fixture": "additional reported example",
+      "source": "email",
+      "language": "en",
+      "modelStatus": "available",
+      "modelLabel": "ham",
+      "indicators": [],
+      "amountsMinor": [],
+      "amountAmbiguous": false,
+      "credentialDisclosure": false
+    }
+  ],
+  "recordsVerified": 15,
+  "missingModelStatus": "unavailable",
+  "databaseOutageHttp": 503,
+  "isolatedSecondAccount": true,
+  "recordsSurvivedRestart": true
+}

@@ -1,14 +1,22 @@
 const base = import.meta.env.VITE_API_BASE || '/api/v1'
 
-async function requestStatus(path, signal, allowedStatuses) {
+export async function apiFetch(path, options = {}) {
   if (!/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(base)) {
     throw new Error('The API path must be same-origin.')
   }
-  const response = await fetch(`${base}${path}`, {
-    headers: { Accept: 'application/json' },
+  const timeout = AbortSignal.timeout(options.timeout ?? 3500)
+  return fetch(`${base}${path}`, {
+    method: options.method,
+    body: options.body,
+    headers: { Accept: 'application/json', ...options.headers },
     cache: 'no-store',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]),
+    credentials: 'same-origin',
+    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   })
+}
+
+async function requestStatus(path, signal, allowedStatuses) {
+  const response = await apiFetch(path, { signal })
   if (!allowedStatuses.includes(response.status)) {
     throw new Error('The API status check could not be completed.')
   }

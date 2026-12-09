@@ -1,6 +1,6 @@
 # Development setup on Windows
 
-This guide starts the Phase 2 prototype from `D:\TrustGate AI`. The browser displays two independent checks. **Backend API** means the FastAPI process answered. **Database** means the API reached MongoDB, recognized a transaction-capable topology, and checked access to the dedicated database.
+This guide starts the Phase 4 prototype from `D:\TrustGate AI`. The home page displays two independent checks. **Backend API** means the FastAPI process answered. **Database** means the API reached MongoDB, recognized a transaction-capable topology, and checked access to the dedicated database.
 
 ## Required tools
 
@@ -67,7 +67,9 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Fron
 
 | Local URL | Purpose |
 | --- | --- |
-| `http://127.0.0.1:5173` | React prototype and real-time-on-request service status |
+| `http://127.0.0.1:5173` | React prototype and service status checked on request |
+| `http://127.0.0.1:5173/register`, `/login`, `/profile` | Demo registration, sign-in and owner-only profile |
+| `http://127.0.0.1:5173/scan`, `/incidents` | Owner-only message scanning and incident history |
 | `http://127.0.0.1:8000/api/v1/health` | FastAPI process health, independent of MongoDB |
 | `http://127.0.0.1:8000/api/v1/ready` | Transaction-capable MongoDB readiness, `503` if unavailable |
 | `http://127.0.0.1:8000/openapi.json` | The local OpenAPI schema |
@@ -77,7 +79,27 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Fron
 - No config copy is required for the default launcher. For manual overrides, copy `backend/.env.example` to `backend/.env` or `frontend/.env.example` to `frontend/.env` only if the destination is absent. The root template documents the two component scopes.
 - The backend reads its generated `.local/mongo/client.env`, then `backend/.env`, then process environment overrides. The MongoDB URI and TLS CA file are supplied by the launcher. To use a separately authorized development server, supply its credentialed TLS URI and database name. Only use a local scratch database for the provided transaction suite. The default CORS value is an empty JSON array. An example of an exact allowed origin is `["http://127.0.0.1:5173"]`.
 - The frontend uses the same-origin `VITE_API_BASE` path `/api/v1`, and Vite forwards `/api` to the configured `DEV_BACKEND_ORIGIN`. If you change `API_PORT`, update the proxy target to match. Treat every `VITE_` variable as public.
-- Simulated payments are enforced by settings validation. Media, synthetic-media experiments and live email default to disabled. Authentication endpoints, AI code, and transaction business logic begin in their assigned later phases.
+- The `Backend` action provisions two independent authentication keys in the ignored, restricted `.local/auth/runtime.env` if the file is absent. Keep this file stable across restarts. Losing the keys invalidates existing browser credentials. Direct backend startup without configured keys can serve health checks while account endpoints return `503`. Simulated payments are enforced by settings validation. Media and live email default to disabled. See the [authentication guide](AUTHENTICATION_GUIDE.md) for browser and security behavior.
+- `DatabaseStart` upgrades only the recognized Phase 3 audit-log validator in the dedicated development database to admit incident audit events. Restart the API after training. `SCAM_MODEL_PATH` can point to another trusted local JSON artifact with its SHA-256 sidecar. By default the API looks in `.local/scam-model/`.
+
+## Train and evaluate the SMS model
+
+Install the project dependencies with `dev.ps1 Setup`. From the workspace root, download only the UCI archive and extract its known data member. The commands verify the archive before writing the data.
+
+```powershell
+$raw = New-Item -Force -ItemType Directory datasets\raw
+$archive = Join-Path $raw.FullName 'uci-sms-spam.zip'
+Invoke-WebRequest -UseBasicParsing 'https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip' -OutFile $archive
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine '1587ea43e58e82b14ff1f5425c88e17f8496bfcdb67a583dbff9eefaf9963ce3') { throw 'UCI archive checksum mismatch' }
+& .\backend\.venv\Scripts\python.exe -c "from pathlib import Path; from zipfile import ZipFile; p=Path('datasets/raw'); (p/'SMSSpamCollection').write_bytes(ZipFile(p/'uci-sms-spam.zip').read('SMSSpamCollection'))"
+Push-Location backend
+try {
+    & .\.venv\Scripts\python.exe -m app.analysis.training --dataset ..\datasets\raw\SMSSpamCollection --artifact ..\.local\scam-model\model.json --report ..\.local\scam-model\training-report.json
+    & .\.venv\Scripts\python.exe -m app.analysis.training --dataset ..\datasets\raw\SMSSpamCollection --artifact ..\.local\scam-model\model.json --report ..\.local\scam-model\evaluation-repeat.json --evaluate-only
+} finally { Pop-Location }
+```
+
+The saved Phase 4 [evaluation report](scam-evaluation.json) includes the benchmark scores, split counts, artifact size and latency. Local timings can vary. `TestDatabase` requires the trained artifact for its real-inference cases.
 
 ## Folder layout
 
@@ -94,7 +116,7 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Lint
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Build
 ```
 
-`TestDatabase` explicitly opts into the dedicated replica set. The test runner verifies live readiness and creates uniquely named collections for commit and rollback checks. It drops only the temporary collections it creates. `TestFrontend` uses controlled API responses to check the browser component. For a live browser check, start all services, open the prototype, and use **Check again** after each startup or shutdown.
+`TestDatabase` explicitly opts into the dedicated replica set. The runner creates uniquely named collections for transaction and authentication tests and drops only those collections. `TestFrontend` uses controlled API responses. For live verification, open `/profile` before sign-in, register a synthetic demo account, sign in, reload the profile, sign out, and confirm that `/profile` returns to sign-in. Use **Check again** on the status page after restarting a service.
 
 ## Troubleshoot and stop safely
 
