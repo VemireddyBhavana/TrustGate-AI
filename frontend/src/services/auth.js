@@ -14,7 +14,7 @@ export function sessionCsrf() {
     .find((entry) => entry.startsWith(prefix))?.slice(prefix.length)
 }
 
-async function request(path, { method = 'GET', payload, csrf, idempotencyKey } = {}) {
+async function request(path, { method = 'GET', payload, formData, csrf, idempotencyKey, timeout = 7000 } = {}) {
   const headers = {}
   if (csrf) headers['X-CSRF-Token'] = csrf
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
@@ -22,7 +22,7 @@ async function request(path, { method = 'GET', payload, csrf, idempotencyKey } =
   let response
   try {
     response = await apiFetch(path, {
-      method, headers, body: payload === undefined ? undefined : JSON.stringify(payload), timeout: 7000,
+      method, headers, body: formData ?? (payload === undefined ? undefined : JSON.stringify(payload)), timeout,
     })
   } catch {
     throw new AuthError(503, 'backend_unavailable')

@@ -35,6 +35,17 @@ def credential_error(rid):
     )
 
 
+def source_text(pair):
+    if pair is None:
+        return None
+    incident, analysis = pair
+    result = analysis["result"]
+    if incident["kind"] == "message":
+        return result
+    transcript = result.get("textAnalysis")
+    return transcript | {"evidenceOrigin": "audio_transcript"} if transcript else None
+
+
 def public_assessment(incident, result):
     record = result["result"]
     payment = record["payment"]
@@ -163,7 +174,7 @@ class FinancialService:
                 recipient,
                 amount,
                 history,
-                original[1]["result"] if original else None,
+                source_text(original),
                 now,
                 self.settings,
                 newly_entered=data.newRecipient is not None,
@@ -312,7 +323,7 @@ class FinancialService:
                 recipient,
                 payment["amountMinor"],
                 history,
-                source[1]["result"] if source else None,
+                source_text(source),
                 now,
                 self.settings,
                 newly_entered=result["beneficiaryHistoryStatus"] == "newly_entered",

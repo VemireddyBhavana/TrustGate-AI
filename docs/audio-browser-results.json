@@ -1,0 +1,345 @@
+{
+  "fixtureTypes": [
+    "Synthetic Microsoft SAPI and eSpeak speech",
+    "Public CC BY 4.0 FLEURS speech",
+    "Silence and noise fixtures"
+  ],
+  "browser": "Installed Chrome via Playwright",
+  "checks": {
+    "newOwnerGenuineEmpty": true,
+    "financialRestrictionHttp": 422,
+    "ownerIsolation": true,
+    "mongoPersistence": true,
+    "missingSpeechModelFallback": true,
+    "outageReadiness": 503,
+    "outagePrivateDetail": 503,
+    "tempCleanup": true,
+    "persistedAfterRestart": true,
+    "syntheticOwnersRemoved": true
+  },
+  "cases": [
+    {
+      "case": "everyday-tts",
+      "hint": "auto",
+      "transcription": "available",
+      "language": "en",
+      "transcript": "Hello, I am going to the library this afternoon. See you there.",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 16797,
+      "features": {
+        "rmsDbfs": -21.121,
+        "silenceRatio": 0.41304,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.10449,
+        "spectralCentroidHz": 783.45,
+        "spectralBandwidthHz": 486.96,
+        "spectralRolloffHz": 1146.91
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    },
+    {
+      "case": "emergency-tts",
+      "hint": "en",
+      "transcription": "available",
+      "language": "en",
+      "transcript": "This is your daughter. Family emergency. Send money now. Please pay 50,000 rupees. Do not tell anyone.",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 8639,
+      "features": {
+        "rmsDbfs": -21.269,
+        "silenceRatio": 0.46503,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.11401,
+        "spectralCentroidHz": 952.28,
+        "spectralBandwidthHz": 561.66,
+        "spectralRolloffHz": 1322.76
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [
+        "urgency",
+        "emergency",
+        "impersonation",
+        "secrecy",
+        "financial_intent"
+      ],
+      "amounts": [
+        5000000
+      ]
+    },
+    {
+      "case": "credential-tts",
+      "hint": "en",
+      "transcription": "available",
+      "language": "en",
+      "transcript": "[Transcript withheld because it mentions credentials.]",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 9112,
+      "features": {
+        "rmsDbfs": -19.954,
+        "silenceRatio": 0.25823,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.13875,
+        "spectralCentroidHz": 1047.26,
+        "spectralBandwidthHz": 571.77,
+        "spectralRolloffHz": 1424.64
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [
+        "credential_request"
+      ],
+      "amounts": []
+    },
+    {
+      "case": "officer-tts",
+      "hint": "en",
+      "transcription": "available",
+      "language": "en",
+      "transcript": "I am your bank officer. Your account will be blocked. Do not contact the bank.",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 10792,
+      "features": {
+        "rmsDbfs": -20.513,
+        "silenceRatio": 0.44127,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.09355,
+        "spectralCentroidHz": 713.43,
+        "spectralBandwidthHz": 523.27,
+        "spectralRolloffHz": 1112.67
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [
+        "threat",
+        "impersonation",
+        "verification_avoidance"
+      ],
+      "amounts": []
+    },
+    {
+      "case": "financial-hi-tts",
+      "hint": "hi",
+      "transcription": "available",
+      "language": "hi",
+      "transcript": "तुरन्त पैसे बेजो, किसी को मात बदाो, पान्च सो रुप्ये बेजो.",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 14510,
+      "features": {
+        "rmsDbfs": -20.424,
+        "silenceRatio": 0.21495,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.12145,
+        "spectralCentroidHz": 1179.48,
+        "spectralBandwidthHz": 845.63,
+        "spectralRolloffHz": 1982.98
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    },
+    {
+      "case": "financial-te-tts",
+      "hint": "te",
+      "transcription": "inconclusive",
+      "language": "te",
+      "transcript": "వార్నినినినినినినినినినినినినిన�",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 11019,
+      "features": {
+        "rmsDbfs": -20.901,
+        "silenceRatio": 0.15385,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.08667,
+        "spectralCentroidHz": 763.49,
+        "spectralBandwidthHz": 648.87,
+        "spectralRolloffHz": 1302.08
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    },
+    {
+      "case": "financial-mixed-tts",
+      "hint": "auto",
+      "transcription": "available",
+      "language": "en",
+      "transcript": "Please send money now. Kissy korma to the owl.",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 12739,
+      "features": {
+        "rmsDbfs": -20.331,
+        "silenceRatio": 0.19124,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.13699,
+        "spectralCentroidHz": 1291.33,
+        "spectralBandwidthHz": 884.44,
+        "spectralRolloffHz": 2095.57
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [
+        "urgency",
+        "financial_intent"
+      ],
+      "amounts": []
+    },
+    {
+      "case": "hi_in-1",
+      "hint": "auto",
+      "transcription": "available",
+      "language": "hi",
+      "transcript": "कुछ अडवो में आजस्तर केंड़ग होता है, जिस का मतलब यहां की उन में �",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 17490,
+      "features": {
+        "rmsDbfs": -27.56,
+        "silenceRatio": 0.27363,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.05811,
+        "spectralCentroidHz": 310.9,
+        "spectralBandwidthHz": 179.75,
+        "spectralRolloffHz": 429.83
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    },
+    {
+      "case": "te_in-1",
+      "hint": "auto",
+      "transcription": "inconclusive",
+      "language": "te",
+      "transcript": "నిల్ల్ల్ల్ల్ల్ల్ల్ల్ల్ల్ల్ల్ల్ల�",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 15592,
+      "features": {
+        "rmsDbfs": -36.08,
+        "silenceRatio": 0.26877,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.12428,
+        "spectralCentroidHz": 919.3,
+        "spectralBandwidthHz": 582.82,
+        "spectralRolloffHz": 1250.2
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    },
+    {
+      "case": "noisy-tts",
+      "hint": "en",
+      "transcription": "available",
+      "language": "en",
+      "transcript": "Hello, I am going to the library this afternoon. See you there.",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 6709,
+      "features": {
+        "rmsDbfs": -27.09,
+        "silenceRatio": 0.29529,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.16768,
+        "spectralCentroidHz": 715.24,
+        "spectralBandwidthHz": 697.17,
+        "spectralRolloffHz": 1068.79
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    },
+    {
+      "case": "invoice-tts",
+      "hint": "en",
+      "transcription": "available",
+      "language": "en",
+      "transcript": "Please pay 500 rupees for the invoice by Friday. Thank you.",
+      "model": "Systran/faster-whisper-small",
+      "inferenceMilliseconds": 6370,
+      "features": {
+        "rmsDbfs": -20.468,
+        "silenceRatio": 0.37226,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.1157,
+        "spectralCentroidHz": 771.33,
+        "spectralBandwidthHz": 570.41,
+        "spectralRolloffHz": 1108.84
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [
+        "financial_intent"
+      ],
+      "amounts": [
+        50000
+      ]
+    },
+    {
+      "case": "silence",
+      "hint": "auto",
+      "transcription": "not_evaluated",
+      "language": null,
+      "transcript": null,
+      "model": null,
+      "inferenceMilliseconds": null,
+      "features": {
+        "rmsDbfs": -120,
+        "silenceRatio": 1,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0,
+        "spectralCentroidHz": null,
+        "spectralBandwidthHz": null,
+        "spectralRolloffHz": null
+      },
+      "quality": [
+        "silent_or_very_quiet"
+      ],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    },
+    {
+      "case": "corrupt.wav",
+      "http": 422
+    },
+    {
+      "case": "unsupported.mp3",
+      "http": 415
+    },
+    {
+      "case": "everyday-tts",
+      "hint": "auto",
+      "transcription": "unavailable",
+      "language": null,
+      "transcript": null,
+      "model": null,
+      "inferenceMilliseconds": null,
+      "features": {
+        "rmsDbfs": -21.121,
+        "silenceRatio": 0.41304,
+        "clippingRatio": 0,
+        "zeroCrossingRate": 0.10449,
+        "spectralCentroidHz": 783.45,
+        "spectralBandwidthHz": 486.96,
+        "spectralRolloffHz": 1146.91
+      },
+      "quality": [],
+      "detector": "unavailable",
+      "codes": [],
+      "amounts": []
+    }
+  ],
+  "persistedAudioRecords": 13,
+  "syntheticDetectorInferences": 0,
+  "limitations": [
+    "Selected speech fixtures are a functional challenge, not a fraud benchmark.",
+    "The tested audio is local. Real voices in FLEURS are used under CC BY 4.0."
+  ]
+}

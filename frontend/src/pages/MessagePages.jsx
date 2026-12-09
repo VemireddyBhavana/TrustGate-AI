@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Link, Navigate, Outlet, useOutletContext, useParams } from 'react-router-dom'
 import { protectedRequest } from '../services/auth.js'
 import useRead from '../hooks/usePrivateRead.js'
+import { AudioResult } from './AudioScanner.jsx'
 
 const MAX_CHARS = 8000
 const statusLabels = {
@@ -38,8 +39,9 @@ export function MessageAccess() {
   if (!account.profile) return <Navigate to="/login" replace state={{ expired: account.problem === 'expired' }} />
   return (
     <section className="scanner-workspace">
-      <nav className="scanner-nav" aria-label="Message tools">
+      <nav className="scanner-nav" aria-label="Account tools">
         <Link to="/scan">Scan a message</Link><Link to="/incidents">Incident history</Link><Link to="/profile">Profile</Link>
+        <Link to="/audio">Scan a recording</Link>
         <Link to="/financial">Financial assessment</Link><Link to="/beneficiaries">Beneficiaries</Link><Link to="/simulations">Simulated requests</Link>
       </nav>
       <Outlet />
@@ -161,7 +163,7 @@ function HistoryList({ pages, changePage }) {
   const state = useRead(`/incidents?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
   if (state.loading) return <p role="status">Loading incident history…</p>
   if (state.error) return <><RequestError error={state.error} /><button className="retry-button" type="button" onClick={state.retry}>Try again</button></>
-  if (!state.data.items.length && pages.length === 1) return <p>No messages analyzed yet. <Link to="/scan">Scan a suspicious message</Link> to begin.</p>
+  if (!state.data.items.length && pages.length === 1) return <p>No messages analyzed yet. <Link to="/scan">Scan a suspicious message</Link> or <Link to="/audio">scan a recording</Link> to begin.</p>
   return (
     <>
       <ul className="finding-list">
@@ -189,7 +191,7 @@ function IncidentResult({ id }) {
   const result = useRead(`/incidents/${encodeURIComponent(id)}`)
   if (result.loading) return <p role="status">Loading incident…</p>
   if (result.error) return <section className="account-panel"><h1>Incident details</h1><RequestError error={result.error} /></section>
-  return <Results incident={result.data} />
+  return result.data.kind === 'audio' ? <AudioResult incident={result.data} /> : <Results incident={result.data} />
 }
 
 export function IncidentPage() {

@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     cors_allowed_origins: list[str] = Field(default_factory=list)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     enable_audio_analysis: bool = False
+    audio_ffmpeg_path: FilePath | None = None
+    audio_ffprobe_path: FilePath | None = None
+    audio_speech_variant: Literal["base", "small"] = "small"
+    audio_model_path: Path | None = None
+    audio_scratch_path: Path = BACKEND_DIR.parent / ".local" / "audio-work"
+    audio_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
+    audio_max_seconds: int = Field(default=60, ge=1, le=60)
+    audio_scan_limit: int = Field(default=3, ge=1, le=20)
     enable_video_analysis: bool = False
     enable_deepfake_audio: bool = False
     enable_deepfake_video: bool = False

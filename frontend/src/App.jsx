@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom'
 import { AccountForm, AccountLayout, ProfilePage } from './pages/AccountPages.jsx'
+import AudioScanner from './pages/AudioScanner.jsx'
 import FoundationPage from './pages/FoundationPage.jsx'
 import {
   BeneficiariesPage, FinancialAssessmentPage, FinancialPage, SimulationDetailPage, SimulationHistoryPage,
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="profile" element={<ProfilePage />} />
         <Route element={<MessageAccess />}>
           <Route path="scan" element={<ScanPage />} />
+          <Route path="audio" element={<AudioScanner />} />
           <Route path="incidents" element={<HistoryPage />} />
           <Route path="incidents/:id" element={<IncidentPage />} />
           <Route path="financial" element={<FinancialPage />} />

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.dependencies import Owner, WritableOwner, correlation
 from app.core.errors import ApiError
+from app.db.messages import SourceKind
 from app.schemas.messages import MessageInput
 from app.services.messages import MessageService
 
@@ -51,10 +52,10 @@ async def history(
     messages: Messages,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     cursor: Annotated[str | None, Query(max_length=128)] = None,
-    kind: Literal["message"] | None = None,
+    kind: SourceKind | None = None,
     status: Literal["completed"] | None = None,
 ):
-    return await messages.list(owner, correlation(request), limit, cursor)
+    return await messages.list(owner, correlation(request), limit, cursor, kind)
 
 
 @router.get("/incidents/{incident_id}")

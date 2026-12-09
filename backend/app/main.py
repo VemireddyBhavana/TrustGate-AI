@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from anyio import to_thread
+from anyio import Semaphore, to_thread
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,13 +9,14 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.analysis.scanner import Scanner
-from app.api.routes import accounts, financial, messages, system
+from app.api.routes import accounts, audio, financial, messages, system
 from app.core.config import Settings, load_settings
 from app.core.errors import ApiError, safe_error
 from app.core.logging import logger
 from app.db.auth import AuthStore
 from app.db.mongo import Database
 from app.security.body_limit import AuthRequestLimits
+from app.services.audio_analysis import AudioAnalyzer
 from app.services.auth import AuthService
 from app.services.financial import FinancialService
 from app.services.messages import MessageService
@@ -33,6 +34,8 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
         app.state.auth_service = None
         app.state.message_service = None
         app.state.financial_service = None
+        app.state.audio_analyzer = None
+        app.state.audio_slots = Semaphore(1)
         if config.mongodb_uri is not None:
             try:
                 app.state.database = Database(config)
@@ -46,6 +49,10 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
             scanner = await to_thread.run_sync(Scanner, config.scam_model_path)
             app.state.message_service = MessageService(scanner, app.state.auth_service)
             app.state.financial_service = FinancialService(app.state.message_service)
+            try:
+                app.state.audio_analyzer = await to_thread.run_sync(AudioAnalyzer, config, scanner)
+            except OSError:
+                logger.warning("audio_storage_unavailable")
             if await app.state.database.is_ready():
                 try:
                     await app.state.auth_service.initialize()
@@ -109,5 +116,6 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
     app.include_router(system.router, prefix=prefix)
     app.include_router(accounts.router, prefix=prefix)
     app.include_router(messages.router, prefix=prefix)
+    app.include_router(audio.router, prefix=prefix)
     app.include_router(financial.router, prefix=prefix)
     return app

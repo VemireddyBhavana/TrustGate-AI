@@ -241,6 +241,15 @@ def evaluate_payment(recipient, amount, history, source, now, config, *, newly_e
                 "The linked scan ran selected language rules. Review the original wording.",
                 "review",
             )
+        if source.get("evidenceOrigin") == "audio_transcript":
+            add(
+                "transcript_source",
+                "message",
+                "Transcript-derived evidence",
+                "inconclusive",
+                "Speech recognition can mishear details. Verify the recording independently.",
+                "review",
+            )
         explicit = source["candidateAmountMinor"]
         if source["amountAmbiguous"]:
             add(
@@ -321,6 +330,7 @@ def evaluate_payment(recipient, amount, history, source, now, config, *, newly_e
         if source is None
         or median is None
         or source["language"] != "en"
+        or source.get("evidenceOrigin") == "audio_transcript"
         or source["amountAmbiguous"]
         or source["candidateAmountMinor"] is None
         else "usable",
