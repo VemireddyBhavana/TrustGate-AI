@@ -72,12 +72,30 @@ audio_schema = schema(
         "indicator_count": INT,
     }
 )
+video_schema = schema(
+    {
+        **COMMON,
+        "kind": {"enum": ["video"]},
+        "status": {"enum": ["completed"]},
+        "updated_at": DATE,
+        "eligibility_cutoff_at": DATE,
+        "source": {"enum": ["video"]},
+        "is_demo_seed": {"enum": [False]},
+        "analysis_id": OID,
+        "preview": STRING,
+        "indicator_count": INT,
+    }
+)
 MESSAGE_VALIDATORS["incidents"] = {
     "$jsonSchema": {
-        "oneOf": [*PHASE5_INCIDENT_VALIDATOR["$jsonSchema"]["oneOf"], audio_schema["$jsonSchema"]]
+        "oneOf": [
+            *PHASE5_INCIDENT_VALIDATOR["$jsonSchema"]["oneOf"],
+            audio_schema["$jsonSchema"],
+            video_schema["$jsonSchema"],
+        ]
     }
 }
-SourceKind = Literal["message", "audio"]
+SourceKind = Literal["message", "audio", "video"]
 
 
 @dataclass(frozen=True)

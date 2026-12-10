@@ -69,6 +69,8 @@ numpy==2.5.5
     # via
     #   scikit-learn
     #   scipy
+opencv-python-headless==4.14.0.94
+    # via trustgate-ai-backend (backend/pyproject.toml)
 opentelemetry-api==1.46.1
     # via fastapi
 pyasn1==0.6.5
@@ -93,6 +95,8 @@ pymongo==4.20.2
     # via trustgate-ai-backend (backend/pyproject.toml)
 python-dotenv==1.2.4
     # via pydantic-settings
+python-multipart==0.0.34
+    # via trustgate-ai-backend (backend/pyproject.toml)
 requests==2.34.2
     # via
     #   google-auth

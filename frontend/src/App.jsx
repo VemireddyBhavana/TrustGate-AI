@@ -19,6 +19,9 @@ const BeneficiariesPage = lazy(() => financial().then(module => ({ default: modu
 const SimulationHistoryPage = lazy(() => financial().then(module => ({ default: module.SimulationHistoryPage })))
 const SimulationDetailPage = lazy(() => financial().then(module => ({ default: module.SimulationDetailPage })))
 const AudioScanner = lazy(() => import('./pages/AudioScanner.jsx'))
+const VideoScanner = lazy(() =>
+  import('./pages/VideoScanner.jsx').then(module => ({ default: module.VideoScannerPage }))
+)
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
 const SystemStatusPage = lazy(() => import('./pages/SystemStatusPage.jsx'))
 const SecurityAssistantPage = lazy(() => import('./pages/SecurityAssistantPage.jsx'))
@@ -45,6 +48,7 @@ export default function App() {
           <Route path="app-help" element={<WorkspaceHelp />} />
           <Route path="scan" element={<MessageScanner />} />
           <Route path="audio" element={<AudioScanner />} />
+          <Route path="video" element={<VideoScanner />} />
           <Route path="incidents" element={<HistoryPage />} />
           <Route path="incidents/:id" element={<IncidentPage />} />
           <Route path="reports" element={<HistoryPage reports />} />

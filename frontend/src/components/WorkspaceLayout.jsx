@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { Activity, AudioLines, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, LayoutDashboard, LogOut, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, UsersRound, Wallet, X } from 'lucide-react'
+import { Activity, AudioLines, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, LayoutDashboard, LogOut, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, UsersRound, Video, Wallet, X } from 'lucide-react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useOutletContext } from 'react-router-dom'
 import { Brand, ErrorState, LoadingState } from './ui.jsx'
 
@@ -8,6 +8,7 @@ const navigation = [
   { label: 'Security tools', items: [
     { to: '/scan', label: 'Message scanner', icon: MessageSquareText },
     { to: '/audio', label: 'Audio scanner', icon: AudioLines },
+    { to: '/video', label: 'Video scanner', icon: Video },
     { to: '/financial', label: 'Financial assessment', icon: ChartNoAxesCombined },
     { to: '/ai-assistant', label: 'AI Security Assistant', icon: Sparkles },
   ] },
