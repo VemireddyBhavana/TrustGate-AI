@@ -6,10 +6,23 @@ import App from './App.jsx'
 const healthy = { status: 'ok', service: 'trustgate-ai-api' }
 const ready = { status: 'ready', database: 'available' }
 const unavailable = { status: 'unavailable', database: 'unavailable' }
-const reply = (status, body) => ({ status, json: async () => body })
+const reply = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+})
 
-function showApp() {
-  render(<MemoryRouter><App /></MemoryRouter>)
+function showApp(path = '/') {
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
+}
+
+function statusFetcher(health, readiness) {
+  return vi.fn(async (url) => {
+    if (url.endsWith('/users/me')) return reply(401, {})
+    if (url.endsWith('/health')) return health()
+    if (url.endsWith('/ready')) return readiness()
+    throw new Error(`Unexpected request: ${url}`)
+  })
 }
 
 afterEach(() => {
@@ -17,51 +30,74 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('renders the prototype and displays loading while the API request is pending', () => {
-  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+test('renders the product landing page without claiming live service data', () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
   showApp()
   expect(screen.getByRole('heading', { name: 'Stop Fraud Before Money Is Transferred.' })).toBeTruthy()
-  expect(screen.getByText('Development prototype')).toBeTruthy()
-  expect(screen.getByRole('status').textContent).toContain('Checking')
-  expect(screen.getByRole('button', { name: 'Check again' }).disabled).toBe(true)
+  expect(screen.getAllByRole('link', { name: 'Get started' })).toHaveLength(3)
+  expect(fetcher).not.toHaveBeenCalled()
 })
 
-test('shows the API and database success returned in their responses', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(reply(200, healthy)).mockResolvedValueOnce(reply(200, ready)))
-  showApp()
-  expect(await screen.findByText('Ready', { exact: true })).toBeTruthy()
+test('shows live API and database status returned by their endpoints', async () => {
+  vi.stubGlobal('fetch', statusFetcher(
+    () => Promise.resolve(reply(200, healthy)),
+    () => Promise.resolve(reply(200, ready)),
+  ))
+  showApp('/status')
+  expect(await screen.findByText('Available', { exact: true })).toBeTruthy()
   expect(screen.getByText('Online', { exact: true })).toBeTruthy()
 })
 
-test('distinguishes reachable API from unavailable database', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(reply(200, healthy)).mockResolvedValueOnce(reply(503, unavailable)))
-  showApp()
+test('distinguishes a reachable API from an unavailable database', async () => {
+  vi.stubGlobal('fetch', statusFetcher(
+    () => Promise.resolve(reply(200, healthy)),
+    () => Promise.resolve(reply(503, unavailable)),
+  ))
+  showApp('/status')
   expect(await screen.findByText('Unavailable', { exact: true })).toBeTruthy()
   expect(screen.getByText('Online', { exact: true })).toBeTruthy()
 })
 
-test('shows API failure and allows a retry that checks both services', async () => {
-  const fetch = vi.fn().mockRejectedValueOnce(new TypeError('offline'))
-    .mockResolvedValueOnce(reply(200, healthy)).mockResolvedValueOnce(reply(200, ready))
-  vi.stubGlobal('fetch', fetch)
-  showApp()
+test('shows API failure and retries both health checks', async () => {
+  let healthAttempts = 0
+  const fetcher = statusFetcher(
+    () => {
+      healthAttempts += 1
+      return healthAttempts === 1
+        ? Promise.reject(new TypeError('offline'))
+        : Promise.resolve(reply(200, healthy))
+    },
+    () => Promise.resolve(reply(200, ready)),
+  )
+  vi.stubGlobal('fetch', fetcher)
+  showApp('/status')
   expect(await screen.findByText('Unavailable', { exact: true })).toBeTruthy()
-  expect(screen.getByText('Not checked', { exact: true })).toBeTruthy()
+  expect(screen.getByText('Waiting', { exact: true })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
-  expect(await screen.findByText('Ready', { exact: true })).toBeTruthy()
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/health', '/api/v1/health', '/api/v1/ready'])
+  expect(await screen.findByText('Available', { exact: true })).toBeTruthy()
+  expect(fetcher.mock.calls
+    .map(([url]) => url)
+    .filter((url) => url.endsWith('/health') || url.endsWith('/ready')))
+    .toEqual(['/api/v1/health', '/api/v1/health', '/api/v1/ready'])
 })
 
-test('shows timeout and leaves the retry control available', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('Timeout', 'TimeoutError')))
-  showApp()
+test('shows timeout while keeping service checks retryable', async () => {
+  vi.stubGlobal('fetch', statusFetcher(
+    () => Promise.reject(new DOMException('Timeout', 'TimeoutError')),
+    () => Promise.resolve(reply(200, ready)),
+  ))
+  showApp('/status')
   expect(await screen.findByText('Timed out', { exact: true })).toBeTruthy()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' }).disabled).toBe(false))
 })
 
-test('reports an unexpected response without marking the database ready', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(reply(200, healthy)).mockResolvedValueOnce(reply(200, { status: 'ok' })))
-  showApp()
+test('does not mark MongoDB ready on an unexpected readiness response', async () => {
+  vi.stubGlobal('fetch', statusFetcher(
+    () => Promise.resolve(reply(200, healthy)),
+    () => Promise.resolve(reply(200, { status: 'ok' })),
+  ))
+  showApp('/status')
   expect(await screen.findByText('Unknown', { exact: true })).toBeTruthy()
-  expect(screen.queryByText('Ready', { exact: true })).toBeNull()
+  expect(screen.queryByText('Available', { exact: true })).toBeNull()
 })

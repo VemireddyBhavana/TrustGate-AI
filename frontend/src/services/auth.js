@@ -69,9 +69,16 @@ function submitAnonymous(path, payload) {
 
 export const registerAccount = (payload) => submitAnonymous('/auth/register', payload)
 export const signIn = (payload) => submitAnonymous('/auth/login', payload)
+export const verifyEmail = (token) => submitAnonymous('/auth/email/verify', { token })
+export const resendEmailVerification = (email) => submitAnonymous('/auth/email/resend', { email })
+export const requestPasswordReset = (email) => submitAnonymous('/auth/password/forgot', { email })
+export const resetPassword = (token, newPassword) => submitAnonymous('/auth/password/reset', { token, newPassword })
 export const signOut = () => locked(() => request('/auth/logout', { method: 'POST', csrf: sessionCsrf() }))
 
 export async function protectedRequest(path, options = {}) {
+  if (options.formData && sessionCsrf()) {
+    await loadProfile()
+  }
   const perform = () => request(path, { ...options, csrf: options.method ? sessionCsrf() : undefined })
   try {
     return await perform()

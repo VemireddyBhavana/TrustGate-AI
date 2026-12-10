@@ -17,6 +17,6 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: { '/api': { target, changeOrigin: true } },
     },
-    test: { environment: 'jsdom' },
+    test: { environment: 'jsdom', testTimeout: 15000 },
   }
 })

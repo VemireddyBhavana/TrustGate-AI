@@ -71,7 +71,8 @@ RULES = (
         "Time pressure",
         "The wording presses for a quick decision. Pause and verify before acting.",
         "caution",
-        r"\b(?:act immediately|send (?:the )?money now|pay (?:now|immediately)|"
+        r"\b(?:urgent(?:ly)?|right now|act immediately|send (?:the )?money now|"
+        r"pay (?:now|immediately)|"
         r"do not delay|last chance|within (?:[0-9]{1,3}|five|ten|fifteen|thirty) minutes?|"
         r"respond immediately|urgent payment)\b",
         r"तुरंत|अभी भेजो|आखिरी मौका|देर मत करो",
@@ -156,6 +157,8 @@ RULES = (
         r"scan (?:the |this )?qr code (?:to pay|for payment)|"
         r"payment link|processing fee|advance payment|investment deposit|"
         r"claim (?:your |a )?refund|refund request|"
+        r"(?:i|we|you|they)\s+(?:need|want|request)\s+(?:₹|rs\.?|inr)\s*"
+        r"[0-9][0-9,]{0,17}(?:\.[0-9]{1,2})?\s+(?:sent|transferred|paid)|"
         r"emergency payment|(?:pay|send|transfer)(?=\s+(?:(?:₹|rs\.?|inr\b)\s*[0-9]|"
         r"[0-9][0-9,]{0,17}\s+(?:thousand|lakhs?|crores?)\b)))\b",
         r"पैसे (?:भेजो|भेजें)|भुगतान (?:करो|करें)|यूपीआई से भुगतान",
@@ -168,7 +171,8 @@ RULES = (
         "Claimed new payment destination",
         "A new destination in the message deserves independent confirmation.",
         "caution",
-        r"\b(?:new (?:bank )?account|new beneficiary|new upi id|changed (?:bank )?account)\b",
+        r"\b(?:new (?:bank )?account|new payment account|new beneficiary|new upi id|"
+        r"changed (?:bank )?account)\b",
         r"(?:नया|बदला हुआ) (?:बैंक खाता|यूपीआई आईडी)|नए (?:बैंक )?खाते",
         r"(?:కొత్త|మారిన) (?:బ్యాంకు ఖాతా|యూపీఐ ఐడీ)",
         r"\b(?:naya|naye) (?:bank account|upi id)\b",

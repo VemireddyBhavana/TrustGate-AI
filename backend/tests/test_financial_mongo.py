@@ -9,7 +9,7 @@ import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
 from pymongo.errors import OperationFailure
-from test_accounts_mongo import PASS, ROOT, setup_account, write
+from test_accounts_mongo import PASS, ROOT, CapturingEmail, setup_account, write
 from test_messages_mongo import CHALLENGE, submit
 
 from app.analysis.financial import canonical_digest, snapshot_digest
@@ -34,6 +34,8 @@ def finance():
         pytest.skip("Local MongoDB integration requires explicit opt-in.")
     config = Settings(
         app_env="test",
+        enable_live_email=False,
+        enable_gemini=False,
         auth_enabled=True,
         auth_jwt_secret=token_urlsafe(48),
         auth_digest_secret=token_urlsafe(48),
@@ -138,6 +140,41 @@ def test_recipient_lifecycle_is_owner_scoped_and_versioned(finance):
     assert request(client, "PATCH", path, payload=update).status_code == 404
     assert request(client, "GET", f"/financial/assessments/{changed['id']}").status_code == 404
     assert saved(request(client, "GET", "/beneficiaries"), 200)["items"] == []
+
+
+def test_suspicious_assessment_email_alert_requires_verified_opt_in(finance):
+    client, store = finance
+    setup_account(client, "alerts@example.com")
+    service = client.app.state.financial_service
+    email = CapturingEmail()
+    service.auth.email = email
+    user = client.portal.call(
+        store.auth.users.find_one, {"email_normalized": "alerts@example.com"}
+    )
+    client.portal.call(
+        store.auth.users.update_one,
+        {"_id": user["_id"]},
+        {"$set": {"email_verified": True}},
+    )
+
+    assessment = saved(assess(client))
+    assert assessment["latestAnalysis"]["provisionalStatus"] == "paused"
+    assert email.financial_alerts == []
+
+    preference = client.patch(
+        f"{ROOT}/users/me",
+        headers=write(client),
+        json={"securityAlertsEnabled": True},
+    )
+    assert preference.status_code == 200
+    assert preference.json()["securityAlertsEnabled"] is True
+    recipient_id = assessment["latestAnalysis"]["payment"]["beneficiaryId"]
+    alerted = saved(assess(client, recipient=recipient_id))
+    assert alerted["latestAnalysis"]["provisionalStatus"] == "paused"
+    assert len(email.financial_alerts) == 1
+    assert email.financial_alerts[0][0:2] == ("alerts@example.com", "Synthetic Owner")
+    assert email.financial_alerts[0][2] == alerted["latestAnalysis"]["id"]
+    assert RECIPIENT["recipientReference"] not in repr(email.financial_alerts)
 
 
 def test_concurrent_recipient_creation_and_safe_financial_input(finance, caplog):
@@ -406,3 +443,24 @@ def test_live_completed_baseline_and_atomic_rollback(finance, monkeypatch):
             == 0
         )
     saved(record(client, retryable))
+
+
+def test_dashboard_reads_persisted_owner_records(finance):
+    client, _ = finance
+    setup_account(client, "dashboard-owner@example.com")
+
+    empty = saved(request(client, "GET", "/dashboard"), 200)
+    assert empty["summary"]["totalAnalyses"] == 0
+    assert empty["recentIncidents"] == []
+
+    incident = scan(client, "Please send the money urgently and keep this request secret.")
+    populated = saved(request(client, "GET", "/dashboard"), 200)
+    assert populated["summary"]["totalAnalyses"] == 1
+    assert populated["summary"]["messages"] == 1
+    assert populated["recentIncidents"][0]["id"] == incident["id"]
+    assert any(item["event"] == "message_analyzed" for item in populated["activity"])
+
+    setup_account(client, "dashboard-other@example.com")
+    other_owner = saved(request(client, "GET", "/dashboard"), 200)
+    assert other_owner["summary"]["totalAnalyses"] == 0
+    assert other_owner["recentIncidents"] == []

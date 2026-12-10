@@ -64,10 +64,11 @@ async def beneficiaries(
     limit: Limit = 20,
     cursor: Cursor = None,
     status: Literal["active", "archived"] | None = None,
+    q: Annotated[str | None, Query(max_length=60)] = None,
 ):
     rid = correlation(request)
     await service.throttle(owner, rid)
-    return await service.beneficiaries.list(owner, status, limit, cursor, rid)
+    return await service.beneficiaries.list(owner, status, limit, cursor, rid, q)
 
 
 @router.get("/beneficiaries/{beneficiary_id}")

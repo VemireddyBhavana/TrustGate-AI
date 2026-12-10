@@ -3,8 +3,14 @@ import { Link, Navigate, Outlet, useOutletContext, useParams } from 'react-route
 import { protectedRequest } from '../services/auth.js'
 import useRead from '../hooks/usePrivateRead.js'
 import { AudioResult } from './AudioScanner.jsx'
+import ReportDownloadButton from '../components/ReportDownloadButton.jsx'
 
 const MAX_CHARS = 8000
+const examples = {
+  emergency: 'Mum, I have an emergency. Send INR 25,000 to this new account now. Do not call or tell anyone.',
+  ordinary: 'The library book club meets on Thursday at 5 pm. See you there!',
+  credential: 'This is your bank. Tell me your OTP immediately to verify the payment.',
+}
 const statusLabels = {
   available: 'Evaluated', unavailable: 'Unavailable', inconclusive: 'Inconclusive',
   not_evaluated: 'Not evaluated',
@@ -62,6 +68,8 @@ function Results({ incident }) {
         <h2>Analysis result</h2>
         <p className="account-help">{resultDate(incident.createdAt)} · {incident.source}</p>
         <Link to={`/financial?incident=${encodeURIComponent(incident.id)}`}>Assess a simulated payment for this message</Link>
+        <Link to={`/ai-assistant?incident=${encodeURIComponent(incident.id)}`}>Explain these findings</Link>
+        <ReportDownloadButton incident={incident} />
       </header>
       <section className="result-section">
         <h3>Trained SMS spam model</h3>
@@ -77,7 +85,7 @@ function Results({ incident }) {
             {analysis.signals.map((signal) => (
               <li key={signal.code}>
                 <strong>{signal.title}</strong><span className="finding-level">{signal.severity}</span>
-                <p>{signal.reason}</p><p className="finding-evidence">{signal.evidence}</p>
+                <p>{signal.reason}</p><p className="finding-evidence"><mark>{signal.evidence}</mark></p>
               </li>
             ))}
           </ul>
@@ -109,8 +117,21 @@ export function ScanPage() {
   const [incident, setIncident] = useState(null)
   const [error, setError] = useState(null)
   const [pending, setPending] = useState(false)
+  const [clipboardError, setClipboardError] = useState(false)
   const inFlight = useRef(false)
+  const messageInput = useRef(null)
   const count = Array.from(text).length
+
+  async function pasteMessage() {
+    setClipboardError(false)
+    try {
+      const value = await navigator.clipboard.readText()
+      if (!inFlight.current) setText(value)
+    } catch {
+      setClipboardError(true)
+    }
+    messageInput.current?.focus()
+  }
 
   async function submit(event) {
     event.preventDefault()
@@ -146,8 +167,21 @@ export function ScanPage() {
             <label>Source<select name="source" defaultValue="sms"><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
             <label>Language hint<select name="language" defaultValue="auto"><option value="auto">Auto-detect</option><option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option></select></label>
           </div>
-          <label>Message<textarea value={text} onChange={(event) => setText(event.target.value)} disabled={pending} required rows={7} aria-describedby="message-count" /></label>
+          <label>Message<textarea ref={messageInput} value={text} onChange={(event) => setText(event.target.value)} disabled={pending} required rows={7} aria-describedby="message-count" /></label>
           <p id="message-count" className={count > MAX_CHARS ? 'account-error' : 'account-help'}>{count.toLocaleString()} / 8,000 characters</p>
+          <div className="scanner-nav">
+            <button type="button" className="secondary-action" disabled={pending} onClick={pasteMessage}>Paste message</button>
+            <button type="button" className="secondary-action" disabled={pending || !text} onClick={() => { setText(''); messageInput.current?.focus() }}>Clear</button>
+            <label>Sample messages
+              <select value="" disabled={pending} onChange={(event) => { setText(examples[event.target.value]); messageInput.current?.focus() }}>
+                <option value="" disabled>Choose a fictional example</option>
+                <option value="emergency">Family emergency request</option>
+                <option value="ordinary">Ordinary reminder</option>
+                <option value="credential">OTP disclosure request</option>
+              </select>
+            </label>
+          </div>
+          {clipboardError && <p role="status" className="account-help">Clipboard access is unavailable. Paste directly into the message field.</p>}
           <button type="submit" className="retry-button" disabled={pending || !text.trim() || count > MAX_CHARS}>{pending ? 'Analyzing…' : 'Analyze message'}</button>
           {pending && <p role="status">Analyzing the submitted text…</p>}
         </form>
@@ -158,19 +192,30 @@ export function ScanPage() {
   )
 }
 
-function HistoryList({ pages, changePage }) {
+function HistoryList({ pages, changePage, kind, query, reports }) {
   const cursor = pages.at(-1)
-  const state = useRead(`/incidents?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+  const params = new URLSearchParams({ limit: '20' })
+  if (cursor) params.set('cursor', cursor)
+  if (kind) params.set('kind', kind)
+  if (query) params.set('q', query)
+  const state = useRead(`/incidents?${params}`)
   if (state.loading) return <p role="status">Loading incident history…</p>
   if (state.error) return <><RequestError error={state.error} /><button className="retry-button" type="button" onClick={state.retry}>Try again</button></>
-  if (!state.data.items.length && pages.length === 1) return <p>No messages analyzed yet. <Link to="/scan">Scan a suspicious message</Link> or <Link to="/audio">scan a recording</Link> to begin.</p>
+  if (!state.data.items.length && pages.length === 1) {
+    return kind || query
+      ? <p>No saved incidents match these filters.</p>
+      : <p>No messages analyzed yet and no recordings saved. <Link to="/scan">Scan a suspicious message</Link> or <Link to="/audio">scan a recording</Link> to begin.</p>
+  }
   return (
     <>
       <ul className="finding-list">
         {state.data.items.map((incident) => (
           <li key={incident.id}>
-            <Link to={`/incidents/${incident.id}`}>{incident.preview}</Link>
-            <p className="account-help">{resultDate(incident.createdAt)} · {incident.source} · {incident.status} · {incident.indicatorCount} indicators</p>
+            <Link to={reports ? `/reports/${incident.kind}/${incident.id}` : `/incidents/${incident.id}`}>
+              {reports ? `${incident.kind === 'audio' ? 'Audio' : 'Message'} report · ${resultDate(incident.createdAt)}` : incident.preview}
+            </Link>
+            <p className="account-help">{incident.kind} · {incident.source} · {incident.status} · {incident.indicatorCount} indicators {reports ? '' : `· ${resultDate(incident.createdAt)}`}</p>
+            <p className="account-help">Reference {incident.id}</p>
           </li>
         ))}
       </ul>
@@ -182,9 +227,26 @@ function HistoryList({ pages, changePage }) {
   )
 }
 
-export function HistoryPage() {
+export function HistoryPage({ reports = false }) {
   const [pages, setPages] = useState([null])
-  return <section className="account-panel"><h1>Incident history</h1><HistoryList key={pages.at(-1) ?? 'first'} pages={pages} changePage={setPages} /></section>
+  const [kind, setKind] = useState('')
+  const [query, setQuery] = useState('')
+  return <section className="account-panel">
+    <h1>{reports ? 'Security reports' : 'Incident history'}</h1>
+    {reports && <p className="account-help">Open a saved analysis to print or download its report. Financial reports are also available from <Link to="/dashboard">recent dashboard assessments</Link> and <Link to="/financial">financial results</Link>.</p>}
+    <form className="scan-selectors" onSubmit={(event) => {
+      event.preventDefault()
+      const form = new FormData(event.currentTarget)
+      setKind(form.get('kind'))
+      setQuery(form.get('query').trim())
+      setPages([null])
+    }}>
+      <label>Incident type<select name="kind"><option value="">Message and audio</option><option value="message">Message</option><option value="audio">Audio</option></select></label>
+      <label>Search saved evidence<input name="query" maxLength={80} /></label>
+      <button type="submit" className="secondary-action">Apply filters</button>
+    </form>
+    <HistoryList key={JSON.stringify([kind, query, pages.at(-1)])} pages={pages} changePage={setPages} kind={kind} query={query} reports={reports} />
+  </section>
 }
 
 function IncidentResult({ id }) {

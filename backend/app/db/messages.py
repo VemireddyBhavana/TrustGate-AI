@@ -185,9 +185,12 @@ class MessageStore:
 
         return (incident, analysis) if await self.auth.transaction(save) else None
 
-    async def list_owned(self, identity, limit, before, kind: SourceKind | None = None):
+    async def list_owned(
+        self, identity, limit, before, kind: SourceKind | None = None, criteria=None
+    ):
         query = identity.owned(
-            {"kind": kind or {"$in": ["message", "audio"]}, "purge_at": {"$gt": now_utc()}}
+            (criteria or {})
+            | {"kind": kind or {"$in": ["message", "audio"]}, "purge_at": {"$gt": now_utc()}}
         )
         if before:
             stamp, iid = before

@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 
 from bson import ObjectId
@@ -106,7 +107,6 @@ class BeneficiaryService:
         except DuplicateKeyError:
             raise self.duplicate(rid) from None
         return await self.public(identity, row)
-
     @staticmethod
     def duplicate(rid):
         return ApiError(
@@ -129,13 +129,19 @@ class BeneficiaryService:
             raise unavailable(rid)
         return await self.public(owner, row)
 
-    async def list(self, owner, status, limit, cursor, rid):
+    async def list(self, owner, status, limit, cursor, rid, search=None):
+        query = {"status": status} if status else {}
+        scope = f"beneficiaries:{status}"
+        keyword = search.strip() if search else ""
+        if keyword:
+            query["display_name"] = {"$regex": re.escape(keyword), "$options": "i"}
+            scope = f"{scope}:{keyword}"
         rows, next_cursor = await owner_page(
             self.store.beneficiaries,
             self.tokens,
             owner,
-            f"beneficiaries:{status}",
-            {"status": status} if status else {},
+            scope,
+            query,
             limit,
             cursor,
             rid,

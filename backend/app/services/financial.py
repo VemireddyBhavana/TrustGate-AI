@@ -233,9 +233,24 @@ class FinancialService:
             return public_assessment(incident, result)
 
         try:
-            return await self.store.write(owner, rid, action)
+            result = await self.store.write(owner, rid, action)
         except DuplicateKeyError:
             raise self.beneficiaries.duplicate(rid) from None
+        latest = result["latestAnalysis"]
+        if (
+            owner.user["email_verified"]
+            and owner.user.get("security_alerts_enabled", False)
+            and self.auth.email.configured
+            and latest.get("provisionalStatus") in {"paused", "restricted"}
+        ):
+            await self.auth.email.send_financial_alert(
+                owner.user["email_normalized"],
+                owner.user["display_name"],
+                latest["id"],
+                f"financial-assessment/{latest['id']}",
+                rid,
+            )
+        return result
 
     async def audit_restriction(self, owner, iid, rid, tx):
         await self.store.auth.audit(

@@ -7,14 +7,21 @@ logger = logging.getLogger("trustgate")
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        return json.dumps(
-            {
-                "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
-                "level": record.levelname,
-                "event": record.getMessage() if record.name == "trustgate" else "asgi_server_event",
-                "correlationId": getattr(record, "correlation_id", None),
-            }
-        )
+        payload = {
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "level": record.levelname,
+            "event": record.getMessage() if record.name == "trustgate" else "asgi_server_event",
+            "correlationId": getattr(record, "correlation_id", None),
+        }
+        for attr, key in (
+            ("provider_error_category", "providerErrorCategory"),
+            ("provider_http_code", "providerHttpCode"),
+            ("provider_status", "providerStatus"),
+        ):
+            value = getattr(record, attr, None)
+            if value is not None:
+                payload[key] = value
+        return json.dumps(payload)
 
 
 def configure_logging(level: str) -> None:

@@ -2,6 +2,8 @@
 
 ## Phase 3 authentication decision
 
+The current workspace reads reports through the existing owner-authorized incident or financial detail API. React renders a printable view and constructs JSON locally from the saved result. The dashboard aggregates owner records through a dedicated repository. The optional Gemini adapter receives bounded finding descriptions and a predefined question topic only after request consent.
+
 Use same-origin `__Host-` cookies with Secure, HttpOnly for credentials, and SameSite Strict. The readable CSRF cookie is bound to one server-side session. Anonymous registration and login use a separate short-lived signed CSRF challenge and an exact Origin check. Local browser verification uses the loopback origin. Authentication remains disabled unless valid server keys are configured. Keep fixed-duration sessions in a dedicated MongoDB collection so each session can expire independently. Store only keyed digests of current and used refresh credentials. A verified reuse revokes that session in the same transaction as its audit event. The access token carries no profile data and every request still checks live session and account state.
 
 This design uses a modular monolith for the MVP. One FastAPI application owns account and decision logic, and MongoDB stores owner records. Media processing is an optional worker boundary. Verification spans an independent pre-enrolled channel, a separate contact browser, and the server's payment state. The [REST contract](API_DESIGN.md), [data model](DATABASE_DESIGN.md), and [security controls](SECURITY_REQUIREMENTS.md) define the details.

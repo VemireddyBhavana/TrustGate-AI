@@ -36,7 +36,8 @@ VALIDATORS = {
             "_id": OID,
             "email_normalized": STRING,
             "display_name": {"bsonType": "string", "minLength": 1, "maxLength": 80},
-            "email_verified": {"enum": [False]},
+            "email_verified": {"enum": [False, True]},
+            "security_alerts_enabled": {"bsonType": "bool"},
             "password_hash": {"bsonType": "string", "pattern": r"^\$argon2id\$", "maxLength": 256},
             "locale": {"enum": ["en", "te", "hi"]},
             "status": {"enum": ["active", "disabled", "deleting"]},
@@ -48,7 +49,7 @@ VALIDATORS = {
             "last_login_at": DATE,
             "delete_requested_at": DATE,
         },
-        ("last_login_at", "delete_requested_at"),
+        ("last_login_at", "delete_requested_at", "security_alerts_enabled"),
     ),
     "sessions": schema(
         {
@@ -90,8 +91,25 @@ VALIDATORS = {
         ("owner_id", "actor_ref", "target_id", "reason_code"),
     ),
     "auth_rate_limits": schema({"_id": DIGEST, "count": INT, "expires_at": DATE}),
+    "auth_tokens": schema(
+        {
+            "_id": OID,
+            "owner_id": OID,
+            "auth_version": INT,
+            "purpose": {"enum": ["email_verification", "password_reset"]},
+            "token_digest": DIGEST,
+            "status": {"enum": ["pending", "consumed", "revoked"]},
+            "created_at": DATE,
+            "expires_at": DATE,
+            "purge_at": DATE,
+            "schema_version": INT,
+        }
+    ),
 }
 
+LEGACY_USER_VALIDATOR = deepcopy(VALIDATORS["users"])
+LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"]["email_verified"] = {"enum": [False]}
+LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"].pop("security_alerts_enabled")
 PHASE4_AUDIT_VALIDATOR = deepcopy(VALIDATORS["audit_logs"])
 PHASE4_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"] = [
     "auth",
@@ -132,6 +150,7 @@ class AuthStore:
         self.sessions = database[f"{prefix}sessions"]
         self.audits = database[f"{prefix}audit_logs"]
         self.limits = database[f"{prefix}auth_rate_limits"]
+        self.tokens = database[f"{prefix}auth_tokens"]
         self._setup_lock = Lock()
         self._ready = False
 
@@ -144,7 +163,13 @@ class AuthStore:
                     self.database,
                     f"{self.prefix}{name}",
                     validator,
-                    legacy=PHASE4_AUDIT_VALIDATOR if name == "audit_logs" else None,
+                    legacy=(
+                        LEGACY_USER_VALIDATOR
+                        if name == "users"
+                        else PHASE4_AUDIT_VALIDATOR
+                        if name == "audit_logs"
+                        else None
+                    ),
                 )
             await self.users.create_index("email_normalized", unique=True, name="email_unique")
             await self.users.create_index(
@@ -163,6 +188,12 @@ class AuthStore:
             await self.audits.create_index("event_key", unique=True, name="audit_event_unique")
             await self.audits.create_index("purge_at", expireAfterSeconds=0, name="audit_ttl")
             await self.limits.create_index("expires_at", expireAfterSeconds=0, name="auth_rate_ttl")
+            await self.tokens.create_index("token_digest", unique=True, name="auth_token_digest")
+            await self.tokens.create_index(
+                [("owner_id", 1), ("purpose", 1), ("status", 1), ("created_at", -1)],
+                name="owner_auth_tokens",
+            )
+            await self.tokens.create_index("purge_at", expireAfterSeconds=0, name="auth_token_ttl")
             self._ready = True
 
     async def transaction(self, callback):

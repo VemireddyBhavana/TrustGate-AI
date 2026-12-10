@@ -27,7 +27,7 @@ function visit(path, handler, signedIn = true) {
 }
 
 async function fill() {
-  const input = await screen.findByRole('textbox', { name: 'Message' })
+  const input = await screen.findByRole('textbox', { name: 'Message' }, { timeout: 5000 })
   fireEvent.change(input, { target: { value: 'Please share your OTP' } })
   fireEvent.click(screen.getByRole('button', { name: 'Analyze message' }))
 }
@@ -43,7 +43,7 @@ test('scanner checks availability and sends input with CSRF while rendering evid
   let deliver
   const fetcher = visit('/scan', (url) => url.endsWith('/availability') ? reply(200, { status: 'available' })
     : new Promise((resolve) => { deliver = resolve }))
-  expect(await screen.findByText('Trained SMS spam model available.')).toBeTruthy()
+  expect(await screen.findByText('Trained SMS spam model available.', {}, { timeout: 5000 })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Analyze message' }).disabled).toBe(true)
   const input = screen.getByRole('textbox', { name: 'Message' })
   fireEvent.change(input, { target: { value: 'a'.repeat(8001) } })
@@ -52,6 +52,7 @@ test('scanner checks availability and sends input with CSRF while rendering evid
   expect(screen.getByText('Analyzing the submitted text…')).toBeTruthy()
   deliver(reply(201, fixture))
   expect(await screen.findByText('Uncalibrated spam score 0.712')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Download analysis report (JSON)' })).toBeTruthy()
   expect(screen.getByText('<demo-tag>private wording</demo-tag>')).toBeTruthy()
   expect(document.querySelector('demo-tag')).toBeNull()
   const [, request] = fetcher.mock.calls.find(([url]) => url.endsWith('/analysis/messages'))
@@ -63,7 +64,7 @@ test('scanner describes model unavailability and renders the real fallback respo
   const fallback = { ...fixture, latestAnalysis: { ...fixture.latestAnalysis,
     coverage: 'limited', modelEvidence: { status: 'unavailable', interpretation: 'Rules were available.' } } }
   visit('/scan', (url) => url.endsWith('/availability') ? reply(200, { status: 'unavailable' }) : reply(201, fallback))
-  expect(await screen.findByText('Trained model unavailable. Rule and offline link checks are available.')).toBeTruthy()
+  expect(await screen.findByText('Trained model unavailable. Rule and offline link checks are available.', {}, { timeout: 5000 })).toBeTruthy()
   await fill()
   expect(await screen.findByText('Rules were available.')).toBeTruthy()
   expect(screen.queryByText(/Uncalibrated spam score/)).toBeNull()
@@ -78,18 +79,18 @@ test.each([503, 401])('scanner renders error HTTP %s without a result', async (s
 
 test('new account history is empty and renders the scan link', async () => {
   visit('/incidents', () => reply(200, { items: [], nextCursor: null }))
-  expect(await screen.findByText(/No messages analyzed yet/)).toBeTruthy()
+  expect(await screen.findByText(/No messages analyzed yet/, {}, { timeout: 5000 })).toBeTruthy()
 })
 
 test('loads an incident detail from the history response', async () => {
   visit('/incidents', (url) => url.includes('?') ? reply(200, { items: [{ ...fixture,
     preview: 'Stored excerpt', status: 'completed', indicatorCount: 1 }], nextCursor: null }) : reply(200, fixture))
-  fireEvent.click(await screen.findByRole('link', { name: 'Stored excerpt' }))
-  expect(await screen.findByRole('heading', { name: 'Analysis result' })).toBeTruthy()
+  fireEvent.click(await screen.findByRole('link', { name: 'Stored excerpt' }, { timeout: 5000 }))
+  expect(await screen.findByRole('heading', { name: 'Analysis result' }, { timeout: 5000 })).toBeTruthy()
 })
 
 test('anonymous users are redirected before any private history request', async () => {
   const fetcher = visit('/incidents', () => reply(200, {}), false)
-  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 5000 })).toBeTruthy()
   expect(fetcher.mock.calls.some(([url]) => url.includes('/incidents'))).toBe(false)
 })

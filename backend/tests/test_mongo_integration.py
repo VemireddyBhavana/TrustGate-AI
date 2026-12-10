@@ -19,7 +19,7 @@ pytestmark = pytest.mark.mongodb
 def mongo_settings() -> Settings:
     if os.environ.get("TRUSTGATE_RUN_MONGODB_INTEGRATION") != "1":
         pytest.skip("Local MongoDB integration requires explicit opt-in.")
-    settings = Settings(app_env="test")
+    settings = Settings(app_env="test", enable_live_email=False, enable_gemini=False)
     assert settings.mongodb_uri is not None, "Start the dedicated local MongoDB before this suite."
     assert settings.mongodb_database == "trustgate_ai_dev"
     uri = urlsplit(settings.mongodb_uri.get_secret_value())

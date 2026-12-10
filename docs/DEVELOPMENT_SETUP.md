@@ -68,7 +68,9 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Fron
 | Local URL | Purpose |
 | --- | --- |
 | `http://127.0.0.1:5173` | React prototype and service status checked on request |
-| `http://127.0.0.1:5173/register`, `/login`, `/profile` | Demo registration, sign-in and owner-only profile |
+| `http://127.0.0.1:5173/register`, `/login`, `/forgot-password`, `/resend-verification`, `/verify-email`, `/reset-password` | Registration, sign-in, email verification and password recovery |
+| `http://127.0.0.1:5173/dashboard`, `/scan`, `/audio`, `/financial`, `/beneficiaries`, `/incidents`, `/simulations` | Authenticated local product workspace; payments are simulated |
+| `http://127.0.0.1:5173/profile`, `/security`, `/ai-assistant`, `/status` | Profile/security preferences, consent-gated assistant, and service status |
 | `http://127.0.0.1:5173/scan`, `/incidents` | Owner-only message scanning and incident history |
 | `http://127.0.0.1:8000/api/v1/health` | FastAPI process health, independent of MongoDB |
 | `http://127.0.0.1:8000/api/v1/ready` | Transaction-capable MongoDB readiness, `503` if unavailable |
@@ -79,8 +81,8 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Fron
 - No config copy is required for the default launcher. For manual overrides, copy `backend/.env.example` to `backend/.env` or `frontend/.env.example` to `frontend/.env` only if the destination is absent. The root template documents the two component scopes.
 - The backend reads its generated `.local/mongo/client.env`, then `backend/.env`, then process environment overrides. The MongoDB URI and TLS CA file are supplied by the launcher. To use a separately authorized development server, supply its credentialed TLS URI and database name. Only use a local scratch database for the provided transaction suite. The default CORS value is an empty JSON array. An example of an exact allowed origin is `["http://127.0.0.1:5173"]`.
 - The frontend uses the same-origin `VITE_API_BASE` path `/api/v1`, and Vite forwards `/api` to the configured `DEV_BACKEND_ORIGIN`. If you change `API_PORT`, update the proxy target to match. Treat every `VITE_` variable as public.
-- The `Backend` action provisions two independent authentication keys in the ignored, restricted `.local/auth/runtime.env` if the file is absent. Keep this file stable across restarts. Losing the keys invalidates existing browser credentials. Direct backend startup without configured keys can serve health checks while account endpoints return `503`. Simulated payments are enforced by settings validation. Media and live email default to disabled. See the [authentication guide](AUTHENTICATION_GUIDE.md) for browser and security behavior.
-- `DatabaseStart` upgrades only the recognized Phase 3 audit-log validator in the dedicated development database to admit incident audit events. Restart the API after training. `SCAM_MODEL_PATH` can point to another trusted local JSON artifact with its SHA-256 sidecar. By default the API looks in `.local/scam-model/`.
+- The `Backend` action provisions two independent authentication keys in the ignored, restricted `.local/auth/runtime.env` if the file is absent. Keep this file stable across restarts. Losing the keys invalidates existing browser credentials. Direct backend startup without configured keys can serve health checks while account endpoints return `503`. Simulated payments are enforced by settings validation. Media, live email and Gemini default to disabled. For provider setup and verification boundaries, see [EMAIL_AI_SETUP.md](EMAIL_AI_SETUP.md); for browser and session behavior, see the [authentication guide](AUTHENTICATION_GUIDE.md).
+- `DatabaseStart` upgrades only recognized earlier project validators in the dedicated development database (including account, audit and incident schemas) and refuses unknown validator shapes. Restart the API after changing the local database or provider configuration. `SCAM_MODEL_PATH` can point to another trusted local JSON artifact with its SHA-256 sidecar. By default the API looks in `.local/scam-model/`.
 
 ## Train and evaluate the SMS model
 

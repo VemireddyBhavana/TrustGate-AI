@@ -81,3 +81,5 @@ sequenceDiagram
 ## What the measurements cover
 
 The selected word-and-character TF-IDF Logistic Regression scored **98.83% accuracy**, **99.13% spam precision**, **91.20% spam recall**, and **0.950 spam F1** on 1,029 held-out UCI SMS messages. The matrix was `[[903, 1], [11, 114]]`. Nine of the eleven missed spam messages were longer than 60 characters. These metrics apply to the historical SMS labels. The browser challenge uses clearly labeled synthetic inputs to check functionality. [Evaluation data](scam-evaluation.json) · [Browser challenge results](scam-smoke-results.json) · [UCI corpus](https://archive.ics.uci.edu/dataset/228/sms%2Bspam%2Bcollection)
+
+The local-browser regression fixture `Urgent: I need ₹50,000 sent to my new payment account right now.` checks separate urgency, payment-intent, amount, and claimed-new-destination findings. It is one synthetic rule case, not an accuracy claim, sender verification, or financial authorization.

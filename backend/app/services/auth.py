@@ -13,6 +13,11 @@ from app.db.auth import AuthStore, active_session
 from app.schemas.accounts import LoginInput, ProfileUpdate, RegistrationInput
 from app.security.passwords import Passwords
 from app.security.tokens import MAX_ROTATIONS, OPAQUE, Tokens, now_utc, read_refresh, same_csrf
+from app.services.email import DeliveryStatus, ResendEmailService
+
+EMAIL_VERIFICATION_LIFETIME = timedelta(hours=24)
+PASSWORD_RESET_LIFETIME = timedelta(minutes=30)
+AUTH_TOKEN_RETENTION = timedelta(days=2)
 
 
 @dataclass(frozen=True)
@@ -46,11 +51,14 @@ def csrf_error(correlation):
 
 
 class AuthService:
-    def __init__(self, store: AuthStore, settings: Settings):
+    def __init__(
+        self, store: AuthStore, settings: Settings, email: ResendEmailService | None = None
+    ):
         self.store = store
         self.settings = settings
         self.tokens = Tokens(settings)
         self.passwords = Passwords()
+        self.email = email or ResendEmailService(settings)
         self.dummy_hash: str | None = None
 
     async def initialize(self):
@@ -106,6 +114,7 @@ class AuthService:
             "display_name": data.displayName,
             "locale": data.locale,
             "email_verified": False,
+            "security_alerts_enabled": False,
             "status": "active",
             "auth_version": 1,
             "guard_version": 0,
@@ -114,11 +123,21 @@ class AuthService:
             "updated_at": now,
             "password_hash": await self.passwords.hash(data.password.get_secret_value()),
         }
+        token, token_record = self._new_auth_token(user, "email_verification", now)
 
         async def create(tx):
             await self.store.users.insert_one(user, session=tx)
+            await self.store.tokens.insert_one(token_record, session=tx)
             await self.store.audit(
                 "account_registered",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            await self.store.audit(
+                "email_verification_requested",
                 correlation,
                 owner=user["_id"],
                 target=user["_id"],
@@ -138,6 +157,14 @@ class AuthService:
                 "Registration could not be completed.",
                 correlation=correlation,
             ) from None
+        delivery = await self.email.send_verification(
+            user["email_normalized"],
+            user["display_name"],
+            token,
+            f"verify/{token_record['_id']}",
+            correlation,
+        )
+        return {"status": "registered", "verificationEmail": delivery}
 
     async def login(self, data: LoginInput, ip, correlation) -> IssuedSession:
         await self.throttle("login", "ip", ip, self.settings.auth_ip_limit, correlation)
@@ -158,6 +185,22 @@ class AuthService:
                 reason="credentials",
             )
             raise unauthorized(correlation, login=True)
+        if self.email.configured and not user["email_verified"]:
+            await self.store.audit(
+                "login_blocked",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                outcome="failure",
+                reason="email_unverified",
+            )
+            raise ApiError(
+                403,
+                "email_verification_required",
+                "Verify your email address before signing in.",
+                correlation=correlation,
+            )
         new_hash = await self.passwords.hash(password) if rehash else None
         sid, secret, csrf = ObjectId(), token_urlsafe(32), token_urlsafe(32)
 
@@ -216,6 +259,422 @@ class AuthService:
             )
             raise unauthorized(correlation, login=True)
         return result
+
+    def _new_auth_token(self, user: dict, purpose: str, now) -> tuple[str, dict]:
+        lifetime = (
+            EMAIL_VERIFICATION_LIFETIME
+            if purpose == "email_verification"
+            else PASSWORD_RESET_LIFETIME
+        )
+        token = token_urlsafe(32)
+        expires = now + lifetime
+        row = {
+            "_id": ObjectId(),
+            "owner_id": user["_id"],
+            "auth_version": user["auth_version"],
+            "purpose": purpose,
+            "token_digest": self.tokens.digest(purpose, token),
+            "status": "pending",
+            "created_at": now,
+            "expires_at": expires,
+            "purge_at": expires + AUTH_TOKEN_RETENTION,
+            "schema_version": 1,
+        }
+        return token, row
+
+    async def request_email_verification(self, email: str, ip: str, correlation: str):
+        await self.throttle(
+            "email_verify_request", "ip", ip, self.settings.auth_email_limit, correlation
+        )
+        await self.throttle(
+            "email_verify_request", "email", email, self.settings.auth_email_limit, correlation
+        )
+        user = await self.store.users.find_one(
+            {"email_normalized": email, "status": "active", "email_verified": False}
+        )
+        if user is None:
+            return None
+        now = now_utc()
+        token, row = self._new_auth_token(user, "email_verification", now)
+
+        async def issue(tx):
+            current = await self.store.users.find_one(
+                {
+                    "_id": user["_id"],
+                    "status": "active",
+                    "auth_version": user["auth_version"],
+                    "email_verified": False,
+                },
+                session=tx,
+            )
+            if current is None or await self.store.fence_account(user, tx) is None:
+                return None
+            await self.store.tokens.update_many(
+                {
+                    "owner_id": user["_id"],
+                    "purpose": "email_verification",
+                    "status": "pending",
+                },
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            await self.store.tokens.insert_one(row, session=tx)
+            await self.store.audit(
+                "email_verification_requested",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return {
+                "email": current["email_normalized"],
+                "displayName": current["display_name"],
+                "token": token,
+                "idempotencyKey": f"verify/{row['_id']}",
+            }
+
+        return await self.store.transaction(issue)
+
+    async def deliver_email_verification(self, message: dict, correlation: str) -> DeliveryStatus:
+        return await self.email.send_verification(
+            message["email"],
+            message["displayName"],
+            message["token"],
+            message["idempotencyKey"],
+            correlation,
+        )
+
+    async def verify_email(self, raw_token: str, ip: str, correlation: str) -> dict[str, str]:
+        await self.throttle("email_verify_confirm", "ip", ip, 10, correlation)
+        token_digest = self.tokens.digest("email_verification", raw_token)
+
+        async def consume(tx):
+            now = now_utc()
+            token = await self.store.tokens.find_one(
+                {
+                    "token_digest": token_digest,
+                    "purpose": "email_verification",
+                    "status": "pending",
+                    "expires_at": {"$gt": now},
+                },
+                session=tx,
+            )
+            if token is None:
+                return None
+            user = await self.store.users.find_one(
+                {
+                    "_id": token["owner_id"],
+                    "status": "active",
+                    "auth_version": token["auth_version"],
+                    "email_verified": False,
+                },
+                session=tx,
+            )
+            if user is None:
+                return None
+            consumed = await self.store.tokens.update_one(
+                {
+                    "_id": token["_id"],
+                    "token_digest": token_digest,
+                    "status": "pending",
+                    "expires_at": {"$gt": now},
+                },
+                {"$set": {"status": "consumed"}},
+                session=tx,
+            )
+            if consumed.modified_count != 1:
+                raise ApiError(
+                    404,
+                    "email_verification_unavailable",
+                    "This verification link is unavailable or expired.",
+                    correlation=correlation,
+                )
+            updated = await self.store.users.find_one_and_update(
+                {
+                    "_id": user["_id"],
+                    "status": "active",
+                    "auth_version": token["auth_version"],
+                    "password_hash": user["password_hash"],
+                    "email_verified": False,
+                },
+                {
+                    "$set": {"email_verified": True, "updated_at": now},
+                    "$inc": {"guard_version": 1},
+                },
+                session=tx,
+                return_document=ReturnDocument.AFTER,
+            )
+            if updated is None:
+                raise ApiError(
+                    404,
+                    "email_verification_unavailable",
+                    "This verification link is unavailable or expired.",
+                    correlation=correlation,
+                )
+            await self.store.audit(
+                "email_verification_succeeded",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return updated, token["_id"]
+
+        result = await self.store.transaction(consume)
+        if result is None:
+            raise ApiError(
+                404,
+                "email_verification_unavailable",
+                "This verification link is unavailable or expired.",
+                correlation=correlation,
+            )
+        user, token_id = result
+        welcome = await self.email.send_welcome(
+            user["email_normalized"],
+            user["display_name"],
+            f"welcome/{user['_id']}/{token_id}",
+            correlation,
+        )
+        return {"status": "verified", "welcomeEmail": welcome}
+
+    async def request_password_reset(self, email: str, ip: str, correlation: str):
+        await self.throttle("password_reset", "ip", ip, self.settings.auth_email_limit, correlation)
+        await self.throttle(
+            "password_reset", "email", email, self.settings.auth_email_limit, correlation
+        )
+        user = await self.store.users.find_one({"email_normalized": email, "status": "active"})
+        if user is None:
+            await self.store.audit(
+                "password_reset_requested", correlation, outcome="success", reason="no_account"
+            )
+            return None
+        now = now_utc()
+        token, row = self._new_auth_token(user, "password_reset", now)
+
+        async def issue(tx):
+            current = await self.store.users.find_one(
+                {
+                    "_id": user["_id"],
+                    "status": "active",
+                    "auth_version": user["auth_version"],
+                },
+                session=tx,
+            )
+            if current is None:
+                return None
+            await self.store.tokens.update_many(
+                {"owner_id": user["_id"], "purpose": "password_reset", "status": "pending"},
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            await self.store.tokens.insert_one(row, session=tx)
+            await self.store.audit(
+                "password_reset_requested",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return {
+                "email": current["email_normalized"],
+                "displayName": current["display_name"],
+                "token": token,
+                "idempotencyKey": f"reset/{row['_id']}",
+            }
+
+        return await self.store.transaction(issue)
+
+    async def deliver_password_reset(self, message: dict, correlation: str) -> DeliveryStatus:
+        return await self.email.send_password_reset(
+            message["email"],
+            message["displayName"],
+            message["token"],
+            message["idempotencyKey"],
+            correlation,
+        )
+
+    async def reset_password(
+        self, raw_token: str, new_password: str, correlation: str
+    ) -> dict[str, str]:
+        await self.throttle("password_reset_confirm", "token", raw_token, 10, correlation)
+        password_hash = await self.passwords.hash(new_password)
+        token_digest = self.tokens.digest("password_reset", raw_token)
+
+        async def reset(tx):
+            now = now_utc()
+            token = await self.store.tokens.find_one(
+                {
+                    "token_digest": token_digest,
+                    "purpose": "password_reset",
+                    "status": "pending",
+                    "expires_at": {"$gt": now},
+                },
+                session=tx,
+            )
+            if token is None:
+                return None
+            user = await self.store.users.find_one(
+                {
+                    "_id": token["owner_id"],
+                    "status": "active",
+                    "auth_version": token["auth_version"],
+                },
+                session=tx,
+            )
+            if user is None:
+                return None
+            updated = await self.store.users.find_one_and_update(
+                {
+                    "_id": user["_id"],
+                    "status": "active",
+                    "auth_version": token["auth_version"],
+                    "password_hash": user["password_hash"],
+                },
+                {
+                    "$set": {
+                        "password_hash": password_hash,
+                        "auth_version": token["auth_version"] + 1,
+                        "updated_at": now,
+                    },
+                    "$inc": {"guard_version": 1},
+                },
+                session=tx,
+                return_document=ReturnDocument.AFTER,
+            )
+            if updated is None:
+                return None
+            consumed = await self.store.tokens.update_one(
+                {
+                    "_id": token["_id"],
+                    "token_digest": token_digest,
+                    "status": "pending",
+                    "expires_at": {"$gt": now},
+                },
+                {"$set": {"status": "consumed"}},
+                session=tx,
+            )
+            if consumed.modified_count != 1:
+                raise ApiError(
+                    404,
+                    "password_reset_unavailable",
+                    "This reset link is unavailable or expired.",
+                    correlation=correlation,
+                )
+            await self.store.tokens.update_many(
+                {
+                    "owner_id": user["_id"],
+                    "status": "pending",
+                    "_id": {"$ne": token["_id"]},
+                },
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            sessions = await self.store.sessions.find(
+                {"owner_id": user["_id"], **active_session(now)}, session=tx
+            ).to_list()
+            for session in sessions:
+                await self._revoke(
+                    user["_id"], session["_id"], now, "password_reset", correlation, tx
+                )
+            await self.store.audit(
+                "password_reset_completed",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return updated, token["_id"]
+
+        result = await self.store.transaction(reset)
+        if result is None:
+            raise ApiError(
+                404,
+                "password_reset_unavailable",
+                "This reset link is unavailable or expired.",
+                correlation=correlation,
+            )
+        user, token_id = result
+        notification = await self.email.send_security_notice(
+            user["email_normalized"],
+            user["display_name"],
+            "password_reset",
+            f"password-reset-notice/{token_id}",
+            correlation,
+        )
+        return {"status": "password_changed", "notificationStatus": notification}
+
+    async def change_password(
+        self, identity: Identity, new_password: str, ip: str, correlation: str
+    ) -> dict[str, str]:
+        owner_id = identity.user["_id"]
+        await self.throttle(
+            "password_change", "ip", ip, self.settings.auth_email_limit, correlation
+        )
+        await self.throttle(
+            "password_change",
+            "owner",
+            str(owner_id),
+            self.settings.auth_email_limit,
+            correlation,
+            owner=owner_id,
+        )
+        password_hash = await self.passwords.hash(new_password)
+
+        async def change(tx):
+            now = now_utc()
+            session = await self.store.live_session(
+                identity.session["_id"], now, tx, owner=owner_id
+            )
+            if session is None:
+                return None
+            self.require_recent(session, correlation)
+            if await self.store.fence_account(
+                identity.user,
+                tx,
+                {
+                    "password_hash": password_hash,
+                    "auth_version": identity.user["auth_version"] + 1,
+                    "updated_at": now,
+                },
+            ) is None:
+                return None
+            sessions = await self.store.sessions.find(
+                {"owner_id": owner_id, **active_session(now)}, session=tx
+            ).to_list()
+            for item in sessions:
+                await self._revoke(
+                    owner_id, item["_id"], now, "password_changed", correlation, tx
+                )
+            await self.store.tokens.update_many(
+                {"owner_id": owner_id, "status": "pending"},
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            await self.store.audit(
+                "password_changed",
+                correlation,
+                owner=owner_id,
+                target=owner_id,
+                target_type="user",
+                tx=tx,
+            )
+            return identity.user | {"password_hash": password_hash}
+
+        user = await self.store.transaction(change)
+        if user is None:
+            raise unauthorized(correlation)
+        notification = await self.email.send_security_notice(
+            user["email_normalized"],
+            user["display_name"],
+            "password_changed",
+            f"password-change/{owner_id}/{correlation}",
+            correlation,
+        )
+        return {"status": "password_changed", "notificationStatus": notification}
 
     async def resolve_access(self, cookie: str | None) -> Identity | None:
         claims = self.tokens.decode_access(cookie)
@@ -478,7 +937,10 @@ class AuthService:
             else:
                 fields.update(
                     {
-                        "display_name" if key == "displayName" else key: value
+                        {
+                            "displayName": "display_name",
+                            "securityAlertsEnabled": "security_alerts_enabled",
+                        }.get(key, key): value
                         for key, value in profile.model_dump(exclude_unset=True).items()
                     }
                 )

@@ -1,6 +1,8 @@
 # Database design
 
-Phase 3 creates `users`, `sessions`, `audit_logs`, and `auth_rate_limits`. Phase 4 adds message `incidents` and `analysis_results`. Phase 5 extends those records with financial incidents and adds `beneficiaries` and `simulated_transactions`. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use integer paise, bounded by API policy. `?` denotes an optional field. The later-phase examples below illustrate proposed records.
+The current product dashboard derives its values from existing `incidents`, `analysis_results`, `beneficiaries`, `simulated_transactions` and `audit_logs`. Incident-to-result joins match the owner and incident reference and exclude expired records. Reports reuse stored results and create no report collection.
+
+Phase 3 creates `users`, `sessions`, `audit_logs`, and `auth_rate_limits`. Account verification and recovery add `auth_tokens`. Phase 4 adds message `incidents` and `analysis_results`. Phase 5 extends those records with financial incidents and adds `beneficiaries` and `simulated_transactions`. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use integer paise, bounded by API policy. `?` denotes an optional field. The later-phase examples below illustrate proposed records.
 
 ## Phase 4 message records
 
@@ -24,7 +26,7 @@ Account and private profile. The owner can view and change allowed profile field
 | `_id`, `email_normalized`, `password_hash` | ObjectId, bounded canonical email string, Argon2id encoded string. Preserve local-part semantics under the documented demo normalization policy. |
 | `display_name`, `locale`, `status` | Display name up to 80 characters, locale `en`, `hi`, `te`, and status `active` or `deleting`. |
 | `auth_version`, `guard_version`, `created_at`, `updated_at`, `delete_requested_at?`, `schema_version` | Nonnegative counters, UTC dates, and schema version. Version checks and a conditional guard write fence critical owner changes against session revocation/deletion. |
-| `email_verified`, `last_login_at?` | Ownership verification remains false in Phase 3. Last successful login is recorded in UTC. Account status also supports `disabled`. |
+| `email_verified`, `last_login_at?`, `security_alerts_enabled?` | Email ownership starts false and becomes true only after a valid token is consumed. Last successful login is recorded in UTC. The security-alert preference is a boolean opt-in; delivery also requires a verified address and a configured provider. Account status also supports `disabled`. |
 
 Unique `email_normalized`, plus `(status, delete_requested_at)` for future purge jobs. Retain private profile and restricted auth material. Logout revokes the session, and TTL removes its record at expiration.
 
@@ -33,6 +35,8 @@ Unique `email_normalized`, plus `(status, delete_requested_at)` for future purge
 `sessions` has a unique `_id` (the session identifier), `owner_id` referencing `users`, `auth_version`, `schema_version`, `created_at`, `last_activity_at`, `expires_at`, optional `last_reauth_at` and `revoked_at`, `generation`, `refresh_digest`, `csrf_digest`, and `spent_digests`. A session keeps at most 2,048 consumed refresh digests within the fixed seven-day lifetime. Login caps each account at five live sessions. The compound `(owner_id, revoked_at, expires_at)` index serves owner session queries, and a TTL index on `expires_at` assists cleanup. Authorization enforces expiry and revocation before TTL runs.
 
 `auth_rate_limits` has a unique keyed `_id` derived from a fixed time bucket, `count`, and an `expires_at` TTL index. The API increments the count atomically across workers. The records omit raw IP addresses and emails. Limits default to a 60-second window with five registration attempts per IP, five login attempts per account, five recent-password attempts per owner, ten refreshes per session, and an IP ceiling of twenty on login, reauthentication and refresh. A new window can admit another burst, and shared IPs can reach their ceiling together.
+
+`auth_tokens` stores `_id`, `owner_id`, `auth_version`, `purpose` (`email_verification` or `password_reset`), a unique keyed `token_digest`, `status` (`pending`, `consumed`, or `revoked`), and UTC `created_at`, `expires_at`, and `purge_at`. Raw capabilities never enter MongoDB. Verification and reset records are consumed atomically with the account change; reset also revokes all active sessions. Expiry is enforced by request predicates, not delayed TTL cleanup. Index by digest uniquely, by owner/purpose/status/creation time for lifecycle queries, and by `purge_at` for eventual cleanup.
 
 ## Phase 3 audit and schema enforcement
 

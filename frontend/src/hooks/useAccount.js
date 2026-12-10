@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { loadProfile, sessionCsrf, signIn, signOut } from '../services/auth.js'
+import { loadProfile, protectedRequest, sessionCsrf, signIn, signOut } from '../services/auth.js'
 
 export default function useAccount() {
   const [account, setAccount] = useState({ profile: null, pending: true, problem: null })
@@ -37,5 +37,12 @@ export default function useAccount() {
     if (current === version.current) setAccount({ profile: null, pending: false, problem: null })
   }
 
-  return { ...account, login, logout, restore }
+  async function updateProfile(payload) {
+    const current = ++version.current
+    const profile = await protectedRequest('/users/me', { method: 'PATCH', payload })
+    if (current === version.current) setAccount({ profile, pending: false, problem: null })
+    return profile
+  }
+
+  return { ...account, login, logout, restore, updateProfile }
 }

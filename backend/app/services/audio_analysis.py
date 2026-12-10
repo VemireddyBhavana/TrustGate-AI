@@ -70,12 +70,16 @@ class AudioAnalyzer:
     @staticmethod
     def find_tool(configured, name):
         value = configured or shutil.which(name)
-        return Path(value).resolve() if value else None
+        if not value:
+            return None
+        path = Path(value).resolve()
+        return path if path.is_file() else None
 
     def availability(self):
+        tools_available = self.ffmpeg is not None and self.ffprobe is not None
         if not self.settings.enable_audio_analysis:
             reason = "Audio analysis is disabled in local settings."
-        elif self.ffmpeg is None or self.ffprobe is None:
+        elif not tools_available:
             reason = "Local FFmpeg and FFprobe are required for audio decoding."
         else:
             reason = None
@@ -86,6 +90,7 @@ class AudioAnalyzer:
             "formats": ["wav"],
             "maxBytes": self.settings.audio_max_bytes,
             "maxDurationSeconds": self.settings.audio_max_seconds,
+            "decoder": {"status": "available" if tools_available else "unavailable"},
             "transcription": {
                 "status": "available" if speech_available and not reason else "unavailable",
                 "reason": reason or (self.speech.reason if self.speech else None),

@@ -1,6 +1,6 @@
 # Progress
 
-Project start · 2026-12-09 (Asia/Calcutta). Phases 1–3 established the design, local services and protected accounts. Phase 4 adds trained text classification, explainable rule findings, and saved owner-only analysis history.
+Project start · 2026-12-09 (Asia/Calcutta). Phases 1–6 have passed local MVP acceptance. Phase 10 remains partial: the landing page, workspace navigation, system status, MongoDB-backed dashboard, account email workflows and consent-gated explanation assistant are present. Gemini connectivity and structured output are now verified with the current local key; authenticated context/language checks and live email verification/recovery remain pending. This remains a local prototype, not a publicly hosted production service.
 
 ## Phase status
 
@@ -10,12 +10,12 @@ Project start · 2026-12-09 (Asia/Calcutta). Phases 1–3 established the design
 | 2. Environment and initialization | Complete | Local Git, locked dependencies, documented service startup and live transaction checks. |
 | 3. Backend, database and secure authentication | Complete | Local account APIs and screens, session security and verified MongoDB and browser flows. |
 | 4. Scam and social engineering detection | Complete | Trained English SMS spam model, offline cues, authenticated scanner and verified history. |
-| 5. Financial and beneficiary risk | Pending approval | INR and scoped simulation history analysis. |
-| 6. Audio analysis | Pending · optional implementation | Bounded speech processing and availability assessment. |
-| 7. Video analysis | Pending · optional implementation | Bounded video audio extraction and experiment review. |
+| 5. Financial and beneficiary risk | Complete | INR and scoped simulation history analysis; approval received and current Phase 5 checks re-run. |
+| 6. Audio analysis | Complete · local MVP | Bounded WAV upload, local transcription, acoustic analysis and owner-scoped saved results. Synthetic-voice detection is unavailable; audio remains opt-in. |
+| 7. Video analysis | Deferred · security gate | Synthetic local extraction smoke test passed; the application remains disabled until restricted-worker controls and media security tests pass. |
 | 8. Central risk and decision engine | Pending | Rules version, coverage, and decision invariants. |
 | 9. Contact verification and simulated payment | Pending | Independent enrollment and response, review gate and audit. |
-| 10. Frontend and dashboard | Pending | Accessible owner and contact browser flows and actual counts. |
+| 10. Frontend and dashboard | In progress · partial | Landing, workspace, live dashboard, account recovery, system status and AI explanation UI are integrated; trusted-contact screens and full phase acceptance remain. |
 | 11. Security testing and deployment | Pending | Test evidence and approved local or hosted demo. |
 | 12. Documentation and demonstration | Pending | Verified README, evaluation record, presentation and demo. |
 
@@ -161,9 +161,119 @@ Proposed commit message `feat: add simulation-only financial and beneficiary ris
 - [x] Audits, lint, production build, diagrams and the updated contracts.
 - [x] Simulator state is limited to review and cancellation in Phase 5.
 
+### Phase 5 approval and current-worktree recheck
+
+The owner approved Phase 5. Its implementation was already present, so no financial behavior was rewritten. Re-ran the checks against the current worktree:
+
+| Check | Actual result |
+| --- | --- |
+| Backend application tests | 92 passed, 28 deselected. |
+| Authenticated MongoDB integration | 28 passed, including all six financial integration tests. |
+| Financial frontend tests | 6 passed. |
+| Production frontend build | Passed. |
+| Full frontend suite | 24 passed, 8 failed in the existing account and app shell tests; the six financial tests passed. |
+| Full lint | Still fails on seven existing uncommitted dashboard, message-store, and message-service findings. The beneficiary-service import-order finding was fixed and that file now passes Ruff. |
+
+Phase 5-specific backend, database, frontend, and build checks passed. The full frontend-suite and lint failures belong to other uncommitted work and remain open; they are not reported as passing.
+
 ## Phase 6 local checkpoint
 
 The mandatory audio MVP passed its acceptance checks on `feature/phase-6-audio`, based on published Phase 5 commit `2f12eac`. It adds bounded WAV upload, local transcription, exact acoustic measurements, redacted audio incidents and simulated financial integration. All 152 tests passed, and Chrome verified real persistence, owner isolation, recovery and the spoken-credential restriction. The measured Hindi and Telugu results have material limitations. Experimental synthetic-voice classification is unavailable. See the [Phase 6 report](PHASE_6_PROGRESS.md) and [Phase 7 audio integration contract](PHASE_6_AUDIO_CONTRACT.md).
+
+### Current local website recheck
+
+The Phase 1–6 product branch now includes the public landing page, authenticated workspace navigation, live system-status page, and MongoDB-backed dashboard. On this worktree, all 34 frontend tests passed; the 92 backend application tests and 29 MongoDB integration tests passed in the current recheck; Ruff and ESLint passed; and the production frontend build passed. The local website rendered in the browser, and `/api/v1/health` and `/api/v1/ready` both returned HTTP 200 (`ok` and `ready`). The status page displayed those live API and database results. The frontend test command is limited to one worker after the parallel Vitest run hit Windows temporary-module `ENOENT` errors; the serial suite passed.
+
+Audio stays disabled by default and was enabled only for the local API process during this check. Existing Phase 6 audio integration evidence covers persisted, owner-scoped WAV analysis and spoken-credential restrictions. Synthetic-voice detection remains unavailable; this recheck did not process a new recording. Payments remain simulated, and there is no connection to real banks, payment rails, WhatsApp, phone calls, or contacts. This is a local development website, not a publicly hosted service.
+
+### Browser microphone capture follow-up
+
+The audio scanner now supports explicit browser microphone capture with a live waveform, a bounded recording timer, local preview, and in-memory conversion to the backend's 16 kHz mono PCM16 WAV format. Capture uses the server-advertised byte and duration limits. The browser does not upload a live stream; the owner must confirm consent and submit. Tracks are stopped after recording, on setup failure, and when leaving the page. Existing WAV upload remains available when browser recording/conversion is unsupported. This adds recording UX only; it does not add synthetic-voice detection or change the backend's opt-in setting.
+
+The scanner includes a local JSON report download for saved message and audio findings. It exports the structured analysis, not the original submitted message or audio; transcripts and evidence may still contain sensitive text, so the UI warns owners to keep the file private.
+
+The focused recording/scanner tests passed (8 tests), the full frontend suite passed (41 tests), Ruff/ESLint passed, and the production frontend build passed. Tests use controlled browser media APIs; no real microphone hardware/permission session was exercised. The currently running local audio analysis route still depends on the documented local setup and its opt-in configuration.
+
+## Account email, Gemini and local website recheck
+
+- Implemented email ownership verification and resend, generic forgot-password responses, single-use password reset, recent-auth password change, session revocation after password changes/resets, password security notices, and opt-in generic financial alerts. Tokens are digest-only, time-limited, purpose-bound and rate-limited; database updates and required audits are transactional. A live Resend credential and verified sender are not configured, so actual email delivery was not attempted or verified.
+- Added an owner-authenticated integration-status route and an AI Security Assistant for saved message, audio and financial findings. Gemini processing requires explicit consent, uses minimized owner-scoped findings and a pattern-redacted optional question, validates bounded structured output, and cannot change financial policy. A clearly labeled local fallback is returned when the provider is unavailable. No Gemini credential is configured and no live request was made. Assistant output is currently English; Hindi/Telugu assistant quality has not been evaluated. Synthetic-voice detection remains unavailable.
+- Updated account and token schemas through the local development launcher after confirming the prior validators matched supported migrations. MongoDB was already running and was preserved; the stale API process was restarted with the existing script. Vite remained running. The actual local browser rendered the landing page, registration page, database-backed dashboard and system-status page. The dashboard displayed live database statistics and charts. The status page showed API, database, SMS, audio and speech services available, with synthetic voice, email and Gemini unavailable. A live screenshot of the system-status page was captured in the task session.
+- Read-only inspection confirmed the live `users`, `auth_tokens`, `sessions` and `audit_logs` validators match the current schemas. After tests, removed only the named synthetic browser account and its owned sessions, analyses, incidents, beneficiary and simulated payment. Retained its sanitized audit facts under the retention policy; hashed rate-limit buckets expire by TTL. No other owner records were changed.
+- After restart, `/api/v1/health` and `/api/v1/ready` both returned HTTP 200. The running OpenAPI document listed 38 operations across 32 path templates, including the new account, provider-status and explanation routes. The three local listeners were present on ports 5173, 8000 and 27028.
+
+| Check | Actual result |
+| --- | --- |
+| Backend non-Mongo tests | 96 passed; 32 MongoDB tests deselected by this command. |
+| Authenticated MongoDB integration | 32 passed against the dedicated local replica set; test scratch collections were cleaned by the suite. |
+| Frontend tests | 45 passed across 9 test files, including account verification/recovery UI and consent-gated fallback display. |
+| Ruff, ESLint and production build | Passed. |
+| Dependency audits | `npm audit` reported zero vulnerabilities. `pip-audit` reported no known vulnerabilities in the pinned backend requirements. |
+| Secret checks | No provider/private-key patterns found in the workspace scan; `backend/.env` and `.local/auth/runtime.env` are ignored. |
+
+These are local prototype checks, not production release evidence. No email was delivered and no Gemini request was made. Provider setup and limitations are documented in [EMAIL_AI_SETUP.md](EMAIL_AI_SETUP.md). Trusted-contact verification, public hosting, recovery/support operations, Hindi/Telugu assistant evaluation, and the security isolation requirements for Phase 7 remain incomplete.
+
+## Phase 7 video evaluation
+
+- Confirmed `enable_video_analysis` and `enable_deepfake_video` default to `false`; `backend/tests/test_system.py` passed (19 tests).
+- Local FFmpeg/FFprobe 9.1 successfully inspected a generated two-second, 320×240 H.264/AAC MP4 and extracted a 16 kHz mono PCM WAV (64,078 bytes). The temporary synthetic fixture was removed. This verifies local tool compatibility only, not safety for arbitrary uploads.
+- No local isolation runtime is currently verified: Docker and Podman are absent, and WSL 2.6.3 has no installed distributions. The Windows Sandbox feature query failed, so its availability is unknown. No system features or runtimes were installed or enabled.
+- Video ingestion is not implemented or enabled. The decoder currently lacks the isolated worker boundary, OS sandbox and hard resource quotas required by [SR-17](SECURITY_REQUIREMENTS.md#optional-media-controls) and test [T-13](TEST_PLAN.md). No video upload, persistence, frame/face analysis or deepfake-video detection is claimed. Keep video disabled until those controls and the required hostile-input, timeout, resource and cleanup tests pass.
+
+## Local end-to-end verification and handoff · 2026-12-09
+
+- Verified the running local website and API over HTTP: Vite, `/api/v1/health`, and `/api/v1/ready` each returned `200`. The API's live OpenAPI document exposed 38 operations across 32 path templates.
+- In the actual browser, registered and signed into a synthetic account, observed the empty dashboard, submitted synthetic urgent payment wording, and confirmed the live findings included urgency, secrecy, verification avoidance, payment intent, a new destination, and the ₹50,000 amount. This exposed and fixed a narrow message-rule gap; its regression test failed before the rule change and the message-rule suite then passed.
+- Generated a one-off English WAV using Windows SAPI and submitted it with the audio consent checkbox. The live local `Systran/faster-whisper-small` inference completed, the transcript was withheld because it mentioned a credential, and a credential-request warning appeared. This verifies one synthetic English transcription path, not microphone hardware, Hindi/Telugu performance, or synthetic-voice detection.
+- The browser's live dashboard updated from real MongoDB records. Before cleanup it showed 7 analyses (3 message, 2 audio, 2 financial), 1 active beneficiary, and 1 paused simulated request. A credential-linked assessment was restricted; a separate assessment recorded a paused request. Neither flow touched a real payment rail.
+- Loaded incident history, the security-report list and printable audio report, beneficiary management, simulated-payment detail, profile, security settings and system status. The local AI assistant returned a clearly labeled rule-based explanation without Gemini consent. Resend verification and password-recovery requests returned generic accepted responses with delivery explicitly unconfirmed.
+- The system-status page reported the API, authenticated MongoDB, English SMS classifier, local audio processing, FFmpeg/FFprobe and speech recognition available. Synthetic voice, transactional email and Gemini were unavailable. No Resend or Gemini request was made and no email was delivered. Microphone hardware was not accessed.
+- The report-generation unit test passes and the printable report page rendered. The browser automation did not expose a download event, including for a small browser-generated test file, so an actual JSON file save remains unverified and is not claimed complete.
+- Removed the exact synthetic browser account and its owned sessions, auth tokens, incidents, analysis results, beneficiary and paused simulator record in a MongoDB transaction. Retained 20 sanitized audit entries under the existing retention policy. The temporary SAPI WAV is removed after verification; rate-limit buckets remain TTL-managed.
+
+| Final check | Actual result |
+| --- | --- |
+| Backend non-Mongo tests | 101 passed; 32 MongoDB tests deselected. |
+| Authenticated MongoDB integration | 32 passed against the dedicated local replica set. |
+| Frontend tests | 47 passed across 9 files. |
+| Ruff, ESLint and production build | Passed. |
+| Dependency audits | `npm audit` reported zero vulnerabilities. `pip-audit` reported no known vulnerabilities across core, development and audio requirements. |
+| Whitespace and secret scan | `git diff --check` passed. No high-specificity provider-key or private-key patterns were found in non-ignored text files. |
+
+This evidence applies to the local prototype only. Phases 1–6 remain accepted as the local MVP. Phase 10 remains partial; public hosting, real-user support operations, verified live email, live Gemini verification, microphone hardware testing, observed JSON file saving, stronger Hindi/Telugu evaluation, trusted-contact verification, and the separate Phase 7 media security gate remain incomplete. Phases 8 and 9 have not started. See the [Phase 1–6 final report](PHASE_1_TO_6_FINAL_REPORT.md), [multilingual evaluation](MULTILINGUAL_EVALUATION.md), [user guide](USER_GUIDE.md), and [Phase 7 integration contract](PHASE_7_INTEGRATION_CONTRACT.md).
+
+## Expanded product browser recheck · 2026-12-09
+
+The repeat isolated Chrome run verified actual audio upload and synthetic-device recording through the browser, financial JSON download and audio PDF generation, cancellation of a simulated payment, account isolation, logout and data persistence across an API restart. It checked selected routes at 360, 390, 768, 1024 and 1440 px. The expanded product remains partial pending live Resend and Gemini verification. User-supplied provider credentials must be configured privately in the ignored backend file before live checks. [Updated local evidence](PHASE_1_TO_6_FINAL_REPORT.md#repeat-browser-run) · [Provider setup](EMAIL_AI_SETUP.md)
+
+## Final verification follow-up · 2026-12-09
+
+- The keys previously posted in chat were not reused. The owner confirmed replacements were entered directly into `backend/.env`; Git confirmed the file is ignored and untracked. The restricted Resend test sender was configured; one authorized connectivity send returned `accepted`, and the owner confirmed inbox arrival. No separate provider delivery-event record was collected. The owner confirmed Gemini's Google project is on the no-cost tier with billing disabled. One live service request with synthetic message findings failed before returning a Gemini response; the local rule fallback was returned. `ENABLE_GEMINI=false` again pending approval to retry or diagnose.
+- A fresh probe found the previous Vite and FastAPI processes stopped while MongoDB remained available. Vite and FastAPI were restarted with the project script. The frontend, `/api/v1/health`, and `/api/v1/ready` returned HTTP 200; readiness reported the database available. Ports 5173, 8000 and 27028 were listening at the check.
+- Hardened Gemini input minimization so URL, email/phone and labeled credential patterns are redacted from saved finding text before it can be sent externally. The focused privacy/fallback tests passed (8); the full non-Mongo backend suite passed (101). The 32 MongoDB integration tests passed against the dedicated local replica set before this isolated Gemini-only change.
+- The frontend full suite passed 47/47 on a serial rerun. Two availability-banner waits failed in the first full run, passed in isolation, and then passed in the full rerun. Ruff, ESLint, production build, npm audit (0 vulnerabilities), and pip-audit (no known vulnerabilities across requirements files) passed.
+- At a configured 375 px viewport, the landing page had no horizontal overflow and the mobile menu links were visible. Reduced-motion preference was active; animation playback was therefore not claimed as visually verified.
+- The official Gemini model catalog lists `gemini-3.5-flash-lite` as stable, but project access and a live response remain unverified. A public synthetic-voice candidate was reviewed; its license metadata, 94.6M float32 parameters, 378 MB checkpoint, missing dataset provenance, and unverified self-reported accuracy do not meet the project's validation gate. No model was downloaded or run; detection remains unavailable. See [multilingual evaluation](MULTILINGUAL_EVALUATION.md#synthetic-voice-model-candidate-review).
+- Existing repeat-browser evidence covers synthetic-device recording, a saved financial JSON report and an audio PDF. Physical microphone hardware and message/audio JSON downloads were not newly verified in this follow-up.
+- Latest live check: FastAPI was restarted after local provider configuration. Health and database readiness returned `200`; after the owner reported signing in, the integrated browser still showed `/login` and the dashboard API returned `401`, so no signed-in app workflow was exercised. The owner reported reviewing Resend activity for the failed test-fixture attempts, but did not report specific event outcomes; acceptance/delivery for those attempts remain unverified. The earlier authorized connectivity email acceptance and inbox arrival are separate historical evidence. One corrected synthetic Gemini request succeeded after private key rotation; this is a single smoke test, not verification of authenticated assistant workflows.
+
+## Final blocker-resolution follow-up · 2026-12-10
+
+- The previous Gemini application request is reproducible as HTTP `400 INVALID_ARGUMENT`: the Pydantic response schema emitted `additionalProperties: false`, which the SDK serialized as unsupported `additional_properties` in `generation_config.response_schema`. The integration now sends a minimal Gemini-compatible JSON schema while retaining strict local Pydantic validation, and no longer sets a non-default sampling temperature. A corrected synthetic generation with the current private key returned a valid structured response.
+- The API key was present, the official model-list request returned 68 models, and `gemini-3.5-flash-lite` was listed with `generateContent` support. After the owner privately rotated the key, one synthetic structured generation returned a non-empty response that passed validation. The model is listed with free-tier pricing; the owner previously confirmed project billing is disabled. No paid resource or billing change was made. This verifies connectivity, current key/model access and schema compatibility, not the authenticated message/audio/financial assistant flows or multilingual quality.
+- During the same diagnostic session, a local test command unintentionally displayed prior Gemini and Resend key values in tool output. The owner confirmed both were revoked/replaced privately. Never reuse or copy those values. The MongoDB test run also inherited live Resend configuration: fixture registration attempts logged `email_provider_request_failed`, with no acceptance recorded. Provider-side delivery/event status was not checked; the owner was asked to inspect Resend activity. MongoDB test fixtures now explicitly disable both external providers.
+- The local API and frontend were started after an initial probe found no listeners. FastAPI health, MongoDB readiness and the homepage returned HTTP `200`; the app remains running. The integrated browser session is separate from the owner's reported dashboard session: unauthenticated `/login` calls returned `401` as expected. The owner has not signed in in the integrated session, so protected browser checks remain blocked.
+- Landing animation names were observed with reduced-motion disabled; the reduced-motion preference reduced animation duration to `0.01 ms` and one iteration. The landing page had no horizontal overflow at 360, 390, 768, 1024 or 1440 CSS pixels; the public mobile menu opened and closed after navigation. Physical-device, authenticated workspace and actual record-state checks remain pending.
+- Backend non-Mongo tests: 101 passed. Dedicated live MongoDB integration: 32 passed after provider isolation. Focused Gemini/email adapter tests: 8 passed. Frontend: 47 passed on the final serial run; scanner-specific tests passed 13/13. Earlier serial runs had timeout failures in lazy-loaded sign-in/audio availability waits; those test waits were extended and the full suite then passed. Ruff, ESLint, production build and `npm audit` passed (0 vulnerabilities). PyPI-backed `pip-audit` timed out; the OSV audit completed with no known vulnerabilities across all three requirements files.
+- `git diff --check` passed. `backend/.env` remains ignored and untracked. The high-specificity scan found no provider/private-key values; its two matches were synthetic/dynamic MongoDB URI examples. The branch is `feature/phase-1-6-product`, with pre-existing uncommitted product work and these focused verification fixes; no commit or push was made.
+- Still blocked on manual authentication, authorized-mailbox inbox confirmation and link completion, physical microphone permission/recording, and authenticated message/audio JSON downloads. Synthetic-voice detection remains unavailable. Phase 7 has not started; Phases 8 and 9 remain pending.
+
+### Interactive blocker verification · 2026-12-10
+
+- **Gemini & logging:** `client.models.get("gemini-3.5-flash-lite")` confirmed project access; updated `JsonFormatter` in `backend/app/core/logging.py` to emit sanitized `providerErrorCategory`, `providerHttpCode`, and `providerStatus`, added concise length guidance to `SYSTEM_INSTRUCTION` in `backend/app/services/gemini.py`, and added a logging unit test. Live synthetic `GeminiExplanationService.explain()` calls passed (`mode="gemini"`, `financialAuthority="none"`, `paymentSimulationOnly=true`) across message, audio, financial, Hindi, Telugu, general guidance, and prompt-injection tests, plus `local_only` and `rule_fallback`. Live `/ai-assistant` returned `200` with `mode="gemini"` and `mode="local_only"`.
+- **Resend verification, browser & upload refresh fix:** Owner registered in the inspectable Chrome session with the authorized Resend mailbox, verified via `/verify-email#token=...` (`email_verified=true`, token `consumed`, audit sequence recorded), and verified `/dashboard`, `/status`, `/scan`, `/ai-assistant`, `/incidents`, and sidebar toggle. Fixed `net::ERR_CONNECTION_RESET` on multipart `FormData` uploads after 10-minute access-cookie expiry in `frontend/src/services/auth.js` (`protectedRequest` refreshes via `loadProfile()` before `FormData` upload), added `preload="metadata"` in `frontend/src/pages/AudioScanner.jsx`, and added a unit test in `frontend/src/AudioScanner.test.jsx`. Live `/forgot-password` → `/reset-password` email flow was deferred by the owner (covered in live MongoDB tests).
+- **Physical microphone & reports:** Owner recorded with physical microphone hardware (`59.88 s`, `16,000 Hz`, `1 channel`), persisting `6b1a3f0f46bd21c77a633bab` with Faster Whisper transcript `"Thank you."` (`-43.255 dBFS`, `94.3%` quiet frames, `0` wording indicators) and `syntheticVoice.status="unavailable"`. Downloaded and inspected `trustgate-message-report-6b1a383946bd21c77a633ba4.json` (`2,914` bytes); louder scam re-recording, audio JSON download, and `/financial?incident=...` audio linking were deferred by the owner.
+- **Final regression checks:** Backend non-Mongo `102 passed, 32 deselected`; live MongoDB `32 passed, 102 deselected`; frontend `48 passed` (`9` files, after `vite.config.js` / `MessagePages.test.jsx` timeout updates); Ruff, ESLint, Vite build, `git diff --check`, secret scan (`0` hits across `147` files), `npm audit` (`0` vulnerabilities), and `pip-audit --no-deps --disable-pip -s osv` (`No known vulnerabilities found`) passed. See [PHASE_1_TO_6_FINAL_REPORT.md](PHASE_1_TO_6_FINAL_REPORT.md#14-interactive-blocker-verification--final-checkpoint--2026-12-10).
 
 ## Change history
 
@@ -175,3 +285,7 @@ The mandatory audio MVP passed its acceptance checks on `feature/phase-6-audio`,
 | 2026-12-09 | Trained and evaluated the Phase 4 SMS spam model and verified message analysis and incident history in Chrome. |
 | 2026-12-09 | Implemented and exercised Phase 5 financial assessment, owner-scoped beneficiaries and simulated request history. |
 | 2026-12-09 | Verified Phase 6 local audio intake, transcription, feature extraction and MongoDB persistence on the dedicated branch. |
+| 2026-12-09 | Added optional email verification/recovery and consent-gated Gemini explanation workflows; rechecked the local site and documented that both external providers remain unconfigured. |
+| 2026-12-09 | Rechecked local browser flows against live MongoDB, fixed an observed message-rule gap, reran the full test/build/audit set, and cleaned the exact synthetic test account. |
+| 2026-12-10 | Reproduced and fixed Gemini structured-schema incompatibility; verified one current-key synthetic response; isolated live providers from MongoDB tests; reran local regression checks and documented remaining manual gates. |
+| 2026-12-10 | Verified live Gemini scenarios, Resend email verification, authenticated browser dashboard, message JSON download, physical mic recording, upload session refresh fix, and full regression checks. |

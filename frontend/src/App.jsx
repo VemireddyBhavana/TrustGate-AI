@@ -1,25 +1,54 @@
-import { Route, Routes } from 'react-router-dom'
-import { AccountForm, AccountLayout, ProfilePage } from './pages/AccountPages.jsx'
-import AudioScanner from './pages/AudioScanner.jsx'
-import FoundationPage from './pages/FoundationPage.jsx'
-import {
-  BeneficiariesPage, FinancialAssessmentPage, FinancialPage, SimulationDetailPage, SimulationHistoryPage,
-} from './pages/FinancialPages.jsx'
-import { HistoryPage, IncidentPage, MessageAccess, ScanPage } from './pages/MessagePages.jsx'
+import { lazy, Suspense } from 'react'
+import { MotionConfig } from 'motion/react'
+import { Link, Route, Routes } from 'react-router-dom'
+import { AccountForm, AccountLayout, ProfilePage, SecurityPage } from './pages/AccountPages.jsx'
+import { ForgotPasswordPage, ResendVerificationPage, ResetPasswordPage, VerifyEmailPage } from './pages/AuthActionPages.jsx'
+import { Guidance, LandingPage, WorkspaceHelp } from './pages/PublicPages.jsx'
+import WorkspaceLayout from './components/WorkspaceLayout.jsx'
+import { LoadingState } from './components/ui.jsx'
+
+const messages = () => import('./pages/MessagePages.jsx')
+const financial = () => import('./pages/FinancialPages.jsx')
+const MessageScanner = lazy(() => messages().then(module => ({ default: module.ScanPage })))
+const HistoryPage = lazy(() => messages().then(module => ({ default: module.HistoryPage })))
+const ReportPage = lazy(() => import('./pages/ReportPage.jsx'))
+const IncidentPage = lazy(() => messages().then(module => ({ default: module.IncidentPage })))
+const FinancialPage = lazy(() => financial().then(module => ({ default: module.FinancialPage })))
+const FinancialAssessmentPage = lazy(() => financial().then(module => ({ default: module.FinancialAssessmentPage })))
+const BeneficiariesPage = lazy(() => financial().then(module => ({ default: module.BeneficiariesPage })))
+const SimulationHistoryPage = lazy(() => financial().then(module => ({ default: module.SimulationHistoryPage })))
+const SimulationDetailPage = lazy(() => financial().then(module => ({ default: module.SimulationDetailPage })))
+const AudioScanner = lazy(() => import('./pages/AudioScanner.jsx'))
+const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
+const SystemStatusPage = lazy(() => import('./pages/SystemStatusPage.jsx'))
+const SecurityAssistantPage = lazy(() => import('./pages/SecurityAssistantPage.jsx'))
 
 export default function App() {
   return (
-    <Routes>
-      <Route index element={<FoundationPage />} />
+    <MotionConfig reducedMotion="user"><Suspense fallback={<LoadingState label="Opening page…" />}><Routes>
+      <Route index element={<LandingPage />} />
+      <Route path="privacy" element={<Guidance kind="privacy" />} />
+      <Route path="help" element={<Guidance />} />
       <Route element={<AccountLayout />}>
         <Route path="login" element={<AccountForm key="login" />} />
         <Route path="register" element={<AccountForm key="register" registration />} />
-        <Route path="profile" element={<ProfilePage />} />
-        <Route element={<MessageAccess />}>
-          <Route path="scan" element={<ScanPage />} />
+        <Route path="forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="resend-verification" element={<ResendVerificationPage />} />
+        <Route path="verify-email" element={<VerifyEmailPage />} />
+        <Route path="reset-password" element={<ResetPasswordPage />} />
+        <Route element={<WorkspaceLayout />}>
+          <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="security" element={<SecurityPage />} />
+          <Route path="status" element={<SystemStatusPage />} />
+          <Route path="ai-assistant" element={<SecurityAssistantPage />} />
+          <Route path="app-help" element={<WorkspaceHelp />} />
+          <Route path="scan" element={<MessageScanner />} />
           <Route path="audio" element={<AudioScanner />} />
           <Route path="incidents" element={<HistoryPage />} />
           <Route path="incidents/:id" element={<IncidentPage />} />
+          <Route path="reports" element={<HistoryPage reports />} />
+          <Route path="reports/:kind/:id" element={<ReportPage />} />
           <Route path="financial" element={<FinancialPage />} />
           <Route path="financial/assessments/:id" element={<FinancialAssessmentPage />} />
           <Route path="beneficiaries" element={<BeneficiariesPage />} />
@@ -27,7 +56,7 @@ export default function App() {
           <Route path="simulations/:id" element={<SimulationDetailPage />} />
         </Route>
       </Route>
-      <Route path="*" element={<main className="mx-auto max-w-5xl p-6"><h1>Page not found</h1><a href="/">Return to TrustGate AI</a></main>} />
-    </Routes>
+      <Route path="*" element={<main className="isolated-status"><h1>Page not found</h1><Link to="/">Return to TrustGate AI</Link></main>} />
+    </Routes></Suspense></MotionConfig>
   )
 }

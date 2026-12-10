@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import usePrivateRead from '../hooks/usePrivateRead.js'
 import { protectedRequest } from '../services/auth.js'
+import ReportDownloadButton from '../components/ReportDownloadButton.jsx'
 
 const METHOD_LABELS = {
   simulated_transfer: 'Simulated bank transfer', simulated_upi: 'Simulated UPI', simulated_qr: 'Simulated QR payment',
@@ -54,8 +55,9 @@ function RecipientFields({ editing }) {
     <>
       <label>Recipient name<input name="name" defaultValue={editing?.displayName} required maxLength={60} /></label>
       <label>{editing ? 'New simulator reference, if changing' : 'Simulator reference'}
-        <input name="reference" required={!editing} maxLength={38} placeholder="sim-demo-shop" />
+        <input name="reference" required={!editing} maxLength={38} placeholder="sim-demo-shop" aria-describedby="simulator-reference-help" />
       </label>
+      <p className="account-help" id="simulator-reference-help">Use a fictional sim- reference made of letters, such as sim-demo-shop.</p>
       <label>Payment method<select name="method" defaultValue={editing?.method ?? 'simulated_transfer'}><MethodOptions /></select></label>
     </>
   )
@@ -85,6 +87,8 @@ function AssessmentResult({ data }) {
       <h2>Financial findings</h2>
       <p><strong>{STATES[result.provisionalStatus]}</strong> · {money(result.payment.amountMinor)} · {result.payment.beneficiaryName}</p>
       <p className="account-help">Evidence coverage {result.coverage}. Verify payment details independently.</p>
+      <ReportDownloadButton incident={{ ...data, kind: 'financial' }} />
+      <Link to={`/ai-assistant?incident=${encodeURIComponent(data.id)}`}>Explain these findings</Link>
       {result.messageModel && <p className="account-help">SMS spam model {result.messageModel.label ?? FINDING_STATES[result.messageModel.status] ?? result.messageModel.status}. Message findings and financial rules determine the review state.</p>}
       {result.credentialRestricted && <p className="account-error" role="alert">Credential disclosure restricts request creation. Keep your codes and passwords private.</p>}
       <Findings findings={result.findings} />
@@ -162,13 +166,13 @@ export function FinancialPage() {
         }}>
           <fieldset className="account-form" disabled={busy}>
             <label>Linked incident<select value={source} onChange={(event) => { setSource(event.target.value); setConfirmed(false) }}>
-              <option value="">Continue without a linked message</option>
+              <option value="">Continue without a linked incident</option>
               {source && !incidents.data?.items.some((item) => item.id === source) && <option value={source}>Selected saved incident</option>}
               {incidents.data?.items.map((item) => <option key={item.id} value={item.id}>{item.preview} · {new Date(item.createdAt).toLocaleDateString()}</option>)}
             </select></label>
-            {incidents.loading && <p role="status">Loading saved message incidents…</p>}
+            {incidents.loading && <p role="status">Loading saved incidents…</p>}
             {incidents.error && <ErrorNotice error={incidents.error} />}
-            {source && detail.loading && <p role="status">Loading linked message…</p>}
+            {source && detail.loading && <p role="status">Loading linked incident…</p>}
             {source && detail.error && <ErrorNotice error={detail.error} />}
             {detail.data && <div className="result-section">
               <p>Saved findings {linkedAnalysis?.signals.map((item) => item.title).join(', ') || 'None recorded'}</p>
