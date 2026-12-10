@@ -36,6 +36,22 @@ class Settings(BaseSettings):
     enable_audio_analysis: bool = False
     audio_ffmpeg_path: FilePath | None = None
     audio_ffprobe_path: FilePath | None = None
+    ffmpeg_path: FilePath | None = None
+    ffprobe_path: FilePath | None = None
+    video_max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=65536, le=50 * 1024 * 1024)
+    video_max_duration_seconds: float = Field(default=60, ge=1, le=60)
+    video_max_width: int = Field(default=1920, ge=16, le=1920)
+    video_max_height: int = Field(default=1080, ge=16, le=1080)
+    video_max_sampled_frames: int = Field(default=32, ge=1, le=32)
+    video_process_timeout_seconds: int = Field(default=120, ge=5, le=120)
+    video_scan_limit: int = Field(default=8, ge=1, le=20)
+    video_temp_dir: Path = BACKEND_DIR.parent / ".local" / "video-tmp"
+    video_face_model_path: Path = (
+        BACKEND_DIR.parent / ".local" / "video-models" / "face_detection_yunet_2023mar.onnx"
+    )
+    video_deepfake_model_path: Path = (
+        BACKEND_DIR.parent / ".local" / "video-models" / "visual_deepfake.onnx"
+    )
     audio_speech_variant: Literal["base", "small"] = "small"
     audio_model_path: Path | None = None
     audio_scratch_path: Path = BACKEND_DIR.parent / ".local" / "audio-work"

@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, useOutletContext, useParams } from 'react-route
 import { protectedRequest } from '../services/auth.js'
 import useRead from '../hooks/usePrivateRead.js'
 import { AudioResult } from './AudioScanner.jsx'
+import { VideoResult } from './VideoScanner.jsx'
 import ReportDownloadButton from '../components/ReportDownloadButton.jsx'
 
 const MAX_CHARS = 8000
@@ -253,7 +254,9 @@ function IncidentResult({ id }) {
   const result = useRead(`/incidents/${encodeURIComponent(id)}`)
   if (result.loading) return <p role="status">Loading incident…</p>
   if (result.error) return <section className="account-panel"><h1>Incident details</h1><RequestError error={result.error} /></section>
-  return result.data.kind === 'audio' ? <AudioResult incident={result.data} /> : <Results incident={result.data} />
+  if (result.data.kind === 'audio') return <AudioResult incident={result.data} />
+  if (result.data.kind === 'video') return <VideoResult incident={result.data} />
+  return <Results incident={result.data} />
 }
 
 export function IncidentPage() {
