@@ -290,6 +290,12 @@ The repeat isolated Chrome run verified actual audio upload and synthetic-device
 - The final suites passed 113 backend, 37 live MongoDB, and 53 frontend tests, with no failures or skips. Ruff, ESLint, the production build, Mermaid and Git whitespace checks passed. npm and OSV-backed Python audits reported no known vulnerabilities. The final Chrome run recorded an eligible simulation as paused and rejected the credential-linked case with HTTP `422`.
 - The video developer can integrate the typed adapter after the Phase 7 gates. Independent contact verification remains Phase 9 work. [Phase 8 results and limitations](PHASE_8_IMPLEMENTATION_REPORT.md) · [Phase 9 handoff](PHASE_9_INTEGRATION_CONTRACT.md)
 
+### Professional reports · 2026-12-10
+
+- Replaced the report markup with a shared owner-protected preview for message, audio, financial and combined assessments. The A4 document starts with the outcome, next actions and coverage. The appendix holds full identifiers, original statuses and producer versions. Combined financial display enrichment requires the original saved binding. The policy and JSON contracts retain their behavior. [Report design guide](REPORT_DESIGN_GUIDE.md)
+- Generated eight PDF and JSON pairs using actual saved synthetic results. MongoDB verified the underlying evidence, cross-account report lookups returned `404`, the credential restriction returned `422`, and the preview fit 375 CSS pixels. All 19 PDF pages were rendered and visually checked. The ₹ symbol and saved Hindi and Telugu script labels rendered in Chrome output. [Report verification](PHASE_8_IMPLEMENTATION_REPORT.md#professional-report-checkpoint)
+- Passed 113 backend, 37 live MongoDB and 58 frontend tests, Ruff, ESLint, the production build, Git whitespace checks and the frontend dependency audit. Phase 8 changes remain unstaged, the six-file Phase 1–6 checkpoint remains separately staged, and the local services are available for inspection.
+
 ## Change history
 
 | Date (Asia/Calcutta) | Change |
@@ -306,3 +312,4 @@ The repeat isolated Chrome run verified actual audio upload and synthetic-device
 | 2026-12-10 | Verified live Gemini scenarios, Resend email verification, authenticated browser dashboard, message JSON download, physical mic recording, upload session refresh fix, and full regression checks. |
 | 2026-12-10 | Rechecked the published Phase 1–6 branch, verified audio JSON in Chrome, reran regressions and build, and prepared the Phase 7 contract and Phase 8 design. |
 | 2026-12-10 | Implemented and locally verified the central risk workspace and policy, including explicit model gaps, saved results, reporting and simulator restrictions. |
+| 2026-12-10 | Redesigned the four security report types and verified actual Chrome exports, access controls, print layout and regression suites. |

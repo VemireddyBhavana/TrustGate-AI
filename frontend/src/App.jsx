@@ -49,7 +49,7 @@ export default function App() {
           <Route path="audio" element={<AudioScanner />} />
           <Route path="risk" element={<RiskWorkspace />} />
           <Route path="risk/:id" element={<RiskDetailPage />} />
-          <Route path="risk/:id/report" element={<RiskDetailPage printable />} />
+          <Route path="risk/:id/report" element={<ReportPage combined />} />
           <Route path="incidents" element={<HistoryPage />} />
           <Route path="incidents/:id" element={<IncidentPage />} />
           <Route path="reports" element={<HistoryPage reports />} />

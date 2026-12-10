@@ -33,8 +33,8 @@ const ruleLabels = {
   classifier_rule_divergence: 'The SMS classifier returned ham alongside rule warnings',
 }
 
-function EvidencePanel({ name, observations, printable }) {
-  return <details className="risk-evidence-panel" open={printable || undefined}>
+function EvidencePanel({ name, observations }) {
+  return <details className="risk-evidence-panel">
     <summary>{name} evidence <span>{observations.filter(item => item.status === 'detected').length} observed</span></summary>
     <ul className="risk-findings">
       {observations.map(item => <li key={item.id}>
@@ -48,7 +48,7 @@ function EvidencePanel({ name, observations, printable }) {
   </details>
 }
 
-function AssessmentContent({ record, printable }) {
+function AssessmentContent({ record }) {
   const { decision, observations, financialContext, sources } = record
   return <>
     <div className="risk-context">
@@ -68,10 +68,10 @@ function AssessmentContent({ record, printable }) {
       <p className="account-help">Reassess when the amount, beneficiary or supporting evidence changes.</p>
     </section>}
     <section className="risk-section">
-      <h2>{printable ? 'Security findings' : '4. Review security findings'}</h2>
+      <h2>4. Review security findings</h2>
       {Object.entries(modalityLabels).map(([key, name]) => {
         const items = observations.filter(observation => observation.modality === key)
-        return items.length ? <EvidencePanel key={key} name={name} observations={items} printable={printable} /> : null
+        return items.length ? <EvidencePanel key={key} name={name} observations={items} /> : null
       })}
       <h3>Evidence sources</h3>
       <ul className="risk-reference-list">{sources.map(source => <li key={source.analysisId}>
@@ -87,9 +87,9 @@ function AssessmentContent({ record, printable }) {
       </>}
     </section>
     <section className="risk-section">
-      <h2>{printable ? 'Recommended next actions' : '5. Review recommended actions'}</h2>
+      <h2>5. Review recommended actions</h2>
       <ul>{decision.recommendations.map(item => <li key={item}>{item}</li>)}</ul>
-      {financialContext && !printable && <Link to={`/financial/assessments/${financialContext.assessmentId}`}>
+      {financialContext && <Link to={`/financial/assessments/${financialContext.assessmentId}`}>
         Open the linked financial assessment
       </Link>}
     </section>
@@ -172,7 +172,7 @@ function SimulationAction({ record }) {
   </div>
 }
 
-export default function RiskDetailPage({ printable = false }) {
+export default function RiskDetailPage() {
   const { id } = useParams()
   const safeId = /^[0-9a-f]{24}$/.test(id ?? '') ? id : null
   const read = usePrivateRead(safeId ? `/risk/assessments/${safeId}` : null)
@@ -196,14 +196,6 @@ export default function RiskDetailPage({ printable = false }) {
   </ErrorState>
   const record = read.data
 
-  if (printable) return <article className="account-panel printable-report risk-result">
-    <p>TrustGate AI</p><h1>Combined risk assessment report</h1>
-    <p>Reference {record.id}</p><h2>{concernLabels[record.concern]}</h2>
-    <AssessmentContent record={record} printable />
-    <div className="report-actions"><button className="retry-button" type="button" onClick={() => window.print()}>Print or save as PDF</button>
-      <Link to={`/risk/${id}`}>Back to assessment</Link></div>
-  </article>
-
   return <>
     <PageHeader title="Combined risk findings" icon={ClipboardCheck}
       action={<Link to="/risk" className="secondary-action">Back to assessments</Link>} />
@@ -217,7 +209,7 @@ export default function RiskDetailPage({ printable = false }) {
         <button className="secondary-action" type="button" disabled={download === 'pending'} onClick={exportReport}>
           <Download size={17} aria-hidden="true" /> {download === 'pending' ? 'Preparing report…' : 'Download combined report (JSON)'}
         </button>
-        <Link className="secondary-action" to={`/risk/${id}/report`}>Open printable report</Link>
+        <Link className="secondary-action" to={`/risk/${id}/report`}>View report</Link>
       </div>
       {download === 'error' && <ErrorState>Could not download the report.</ErrorState>}
       {download === 'done' && <Toast onDismiss={() => setDownload('idle')}>Report download started</Toast>}

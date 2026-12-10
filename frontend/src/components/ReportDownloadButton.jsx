@@ -16,7 +16,7 @@ export default function ReportDownloadButton({ incident }) {
 
   return (
     <div className="report-download">
-      <Link to={`/reports/${incident.kind}/${incident.kind === 'financial' ? incident.latestAnalysis.id : incident.id}`}>Open printable report</Link>
+      <Link to={`/reports/${incident.kind}/${incident.kind === 'financial' ? incident.latestAnalysis.id : incident.id}`}>View report</Link>
       <button className="secondary-action" type="button" onClick={download}>Download analysis report (JSON)</button>
       <p className="account-help">Includes the saved findings and may contain sensitive text. Keep the downloaded file private.</p>
       {error && <p className="account-error" role="alert">The browser could not create the report download. Try again or use another browser.</p>}

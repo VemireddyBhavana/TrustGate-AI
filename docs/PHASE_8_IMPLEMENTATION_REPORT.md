@@ -69,6 +69,31 @@ Ruff, ESLint and the production Vite build passed. All 27 Mermaid diagrams parse
 
 Phase 7's runtime video and experimental model controls remain separately owned. Synthetic voice remains unavailable. The translated provider-response quality and live combined Gemini flow were not verified. Resend/password-recovery status and other Phase 1–6 limitations are unchanged. Phase 9 contact enrollment, notification and confirmation remain future work. [Phase 1–6 checkpoint](PHASE_1_TO_6_FINAL_REPORT.md) · [Phase 7 integration](PHASE_7_INTEGRATION_CONTRACT.md) · [Phase 9 contract](PHASE_9_INTEGRATION_CONTRACT.md)
 
+## Professional report checkpoint
+
+The four report types use one owner-protected React preview and A4 layout. The redesign reviewed all five pages of the previous combined PDF in PDFium and found edge-to-edge text, a wrapped beneficiary identifier, repeated model versions, and recommended actions pushed onto a sparse last page. The new first page presents outcome, financial status, independent verification and next actions. Detailed codes, versions and complete references appear in the appendix. The central engine, permission rules and JSON contracts retain their original behavior. [Report design guide](REPORT_DESIGN_GUIDE.md)
+
+Chrome generated actual PDF and JSON files for ordinary, suspicious, Hindi and Telugu message scans, an audio analysis, a financial assessment, a high-concern combined assessment and a restricted combined assessment. The eight JSON exports matched the saved API projections, and a workspace MongoDB read checked the underlying producer results or combined observations and decisions. The public test context received `401`, foreign authenticated reads returned `404` for each report type, and mismatched or unsupported report routes exposed no report. The simulator still denied the credential-linked request with `422`. The browser checked the report layout at 375 CSS pixels. All fixtures were synthetic and scoped test records were removed.
+
+Rendered and visually reviewed all 19 pages of the eight final PDFs with PDFium. The PDFs measured approximately 595 × 842 pt, with 17 mm side margins, white pages, page numbers and repeated headers on continuing tables. Checked long reference strings, the long fictional beneficiary name, ₹500.51, Devanagari and Telugu glyphs, long findings, and the multiple-page restricted report for clipping or overlapping. The restricted document uses four pages, compared with five in the previous implementation. The desktop and mobile screenshots use the actual preview.
+
+The final checkpoint passed 113 backend tests, 37 live MongoDB tests and 58 frontend tests with zero failures or skips. Ruff, ESLint, the production Vite build, all 27 Mermaid diagrams and Git whitespace checks passed. The updated npm lockfile audit reported zero vulnerabilities. The backend dependency set was unchanged by the redesign. A scan of all 16 exported PDF and JSON files found no configured credential matches or token-pattern candidates. The local website, API health and database readiness returned `200`. The three services were left running with external providers disabled in the test API process.
+
+Artifacts are under the ignored `.local/report-redesign` directory. Each of `message-ordinary`, `message-suspicious`, `message-hindi`, `message-telugu`, `audio`, `financial`, `combined-high` and `combined-restricted` has a `.pdf` and a `.json`. The directory also contains `report-preview-desktop.png`, `report-preview-mobile.png` and machine-readable verification results. The PDF action uses the browser's print dialog. The report copy is English; the Hindi and Telugu cases check font rendering of saved language coverage labels. The report uses saved local policy explanations without requesting Gemini.
+
+For manual inspection, sign in and open [Security reports](http://127.0.0.1:5173/reports) or [Central risk assessment](http://127.0.0.1:5173/risk). Use an owned record with these preview routes.
+
+| Report | Local preview route |
+| --- | --- |
+| Message | `http://127.0.0.1:5173/reports/message/<incident-id>` |
+| Audio | `http://127.0.0.1:5173/reports/audio/<incident-id>` |
+| Financial | `http://127.0.0.1:5173/reports/financial/<financial-assessment-id>` |
+| Combined | `http://127.0.0.1:5173/risk/<risk-assessment-id>/report` |
+
+Report changes comprise `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/App.jsx`, `frontend/src/components/ReportDownloadButton.jsx`, `frontend/src/components/SecurityReport.jsx`, `frontend/src/pages/ReportPage.jsx`, `frontend/src/pages/RiskDetailPage.jsx`, `frontend/src/product.css`, `frontend/src/report.css`, `frontend/src/services/reportPresentation.js`, `frontend/src/ReportPage.test.jsx`, and the report sections of the Phase 8 implementation report, progress and user guide. `docs/REPORT_DESIGN_GUIDE.md` documents report reuse for future media.
+
+The six previously staged Phase 1–6 files remain isolated in the index. Any Phase 8 checkpoint should include the reviewed implementation and report changes after the earlier documentation checkpoint is resolved separately. Suggested report-specific subject if split into a follow-up commit is `feat: redesign TrustGate AI security reports`. No commit, push, or history rewrite was performed.
+
 ## Local startup and manual routes
 
 Run from `D:\TrustGate AI` in PowerShell. Start the database once through the workspace launcher.

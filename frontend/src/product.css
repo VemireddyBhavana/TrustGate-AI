@@ -200,9 +200,7 @@ button:disabled { cursor: not-allowed; }
 .audio-capture-controls p { margin: 0; }
 .report-download { display: grid; justify-items: start; gap: .35rem; margin-block: .8rem; }
 .report-download p { margin: 0; }
-.report-actions, .assistant-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
-.printable-report section { margin-block: 1.25rem; }
-.printable-report li p { margin-block: .25rem .7rem; }
+.assistant-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .assistant-conversation:not(:empty) { display: grid; gap: .7rem; margin-bottom: 1rem; }
 .assistant-question { padding: .65rem .85rem; background: #122837; border-radius: 10px; overflow-wrap: anywhere; }
 .audio-drop { padding: .85rem; border: 1px dashed var(--border); border-radius: 10px; }
@@ -219,17 +217,6 @@ button:disabled { cursor: not-allowed; }
   }
 }
 
-@media print {
-  body:has(.printable-report), .workspace:has(.printable-report), .printable-report {
-    display: block; color: #111; background: white; box-shadow: none;
-  }
-  .workspace:has(.printable-report) :is(.workspace-sidebar, .workspace-topbar, .skip-link, .report-actions) {
-    display: none;
-  }
-  .workspace:has(.printable-report) .workspace-content, .printable-report { margin: 0; padding: 0; border: 0; }
-  .printable-report :is(h1, h2, h3, p, li, strong) { color: #111; }
-  .printable-report :is(header, li) { break-inside: avoid; }
-}
 .audio-waveform { display: flex; align-items: center; justify-content: center; gap: 3px; width: min(100%, 520px); height: 54px; padding: .5rem; border: 1px solid var(--border); border-radius: 10px; background: #101a2b; }
 .audio-waveform span { flex: 1; min-width: 2px; height: 80%; border-radius: 999px; background: var(--mint); transform-origin: center; transition: transform .08s linear; }
 .password-control button { border-color: var(--line-strong); color: var(--cyan); }
@@ -389,7 +376,3 @@ button:disabled { cursor: not-allowed; }
 .risk-consent input { margin-top: .25rem; }
 .risk-advice { display: grid; gap: .5rem; }
 .risk-dashboard .panel-heading, .risk-history .panel-heading { flex-wrap: wrap; gap: .75rem; }
-@media print {
-  .risk-context > div, .risk-evidence-panel, .risk-findings > li { border-color: #c4c4c4; }
-  .risk-evidence-panel summary span { color: #343434; }
-}
