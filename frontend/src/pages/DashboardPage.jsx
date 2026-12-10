@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import usePrivateRead from '../hooks/usePrivateRead.js'
 import { Badge, EmptyState, ErrorState, LoadingState, PageHeader, Shortcut } from '../components/ui.jsx'
+import { concernLabels } from '../services/risk.js'
 
 const metrics = [
   ['totalAnalyses', 'Completed analyses', Activity, 'cyan'],
@@ -71,6 +72,27 @@ function Timeline({ days }) {
   </section>
 }
 
+function CombinedRisk({ data }) {
+  return <section className="account-panel risk-dashboard">
+    <header className="panel-heading"><h2>Combined risk assessments</h2>
+      <Link to="/risk" className="text-action">Open workspace <ArrowRight size={15} /></Link></header>
+    <dl className="risk-context">
+      <div><dt>Saved assessments</dt><dd>{data.totalAssessments}</dd></div>
+      <div><dt>Require independent review</dt><dd>{data.requiresReview}</dd></div>
+      <div><dt>Restricted simulation attempts</dt><dd>{data.restrictedSimulationAttempts}</dd></div>
+    </dl>
+    <p className="account-help">Saved evidence types: {data.evidenceModalities.map(readable).join(', ') || 'None yet'}</p>
+    {data.concerns.length > 0 && <ul className="chart-legend">{data.concerns.map(item =>
+      <li key={item.key}>{concernLabels[item.key]} <strong>{item.count}</strong></li>
+    )}</ul>}
+    {data.recent.length ? <ul className="recent-list">{data.recent.map(item =>
+      <li key={item.id}><Link to={`/risk/${item.id}`}>
+        <div><strong>{concernLabels[item.concern]}</strong><span>{new Date(item.createdAt).toLocaleString()}</span></div>
+      </Link></li>
+    )}</ul> : <EmptyState icon={ClipboardList} title="No combined assessments yet" />}
+  </section>
+}
+
 export default function DashboardPage() {
   const read = usePrivateRead('/dashboard')
   const data = read.data
@@ -85,6 +107,7 @@ export default function DashboardPage() {
       <Shortcut to="/scan" title="Scan a message" icon={MessageSquareText} accent="cyan">Check wording and links</Shortcut>
       <Shortcut to="/audio" title="Analyze audio" icon={AudioLines} accent="emerald">Review a WAV recording</Shortcut>
       <Shortcut to="/financial" title="Assess a payment" icon={CirclePlus} accent="amber">Review a simulated request</Shortcut>
+        <Shortcut to="/risk" title="Combine risk evidence" icon={ShieldAlert} accent="amber">Review saved findings together</Shortcut>
       <Shortcut to="/ai-assistant" title="Explain findings" icon={Sparkles} accent="cyan">Ask about saved analyses</Shortcut>
     </div>
     {read.loading && <div className="dashboard-loading"><LoadingState label="Loading your dashboard…" /><div className="skeleton-row" aria-hidden="true"><span /><span /><span /></div></div>}
@@ -96,6 +119,7 @@ export default function DashboardPage() {
           <dt>{title}</dt><dd>{data.summary[key]}</dd>
         </div>)}
       </dl>
+      {data.risk && <CombinedRisk data={data.risk} />}
       <div className="dashboard-grid dashboard-charts">
         <Timeline days={data.timeline} />
         <Breakdown title="Message and audio mix" rows={types} empty="No message or audio analyses" pie />

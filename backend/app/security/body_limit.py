@@ -13,6 +13,7 @@ class AuthRequestLimits:
             f"{prefix}/incidents/",
             f"{prefix}/beneficiaries/",
             f"{prefix}/financial/",
+            f"{prefix}/risk/",
             f"{prefix}/simulated-transactions/",
         )
         self.collections = {

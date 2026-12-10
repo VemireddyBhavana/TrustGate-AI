@@ -1,5 +1,13 @@
 # Threat model
 
+## Phase 8 evidence aggregation
+
+Cross-account evidence substitution or lookup uses guessed incident, payment, report or cursor IDs. Every source join and read carries the authenticated owner's predicate. The API provides a common unavailable response for missing and foreign IDs. Cursors bind owner and concern filter.
+
+Tampered or repeated requests may try to add findings, override the concern, inflate repeated wording, reuse a request key with different sources, or apply an earlier decision to another beneficiary or amount. The API accepts bounded IDs only, reserves an owner-scoped request key, deduplicates related warning categories and evaluates policy from immutable stored context. Rechecking binding and source versions during simulator writes and sharing the owner fence protect against concurrent changes.
+
+The external explanation channel receives allowlisted finding codes, severity/source labels and bounded coverage. Model output is schema-validated and rendered as text. It has no route into the evaluator or simulator. Logs and report projections omit raw message, transcript, uploaded media and provider secrets.
+
 The assistant treats user text, stored evidence and provider output as untrusted. The browser sends the question to the first-party API, which maps known topics to a finite set before an external request. Reports render saved text as React text and fetch details through an owner-authenticated read endpoint. Printable exports omit evidence excerpts and transcripts to reduce inadvertent disclosure.
 
 ## Phase 5 financial threats

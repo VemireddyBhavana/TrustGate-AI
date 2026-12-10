@@ -1,5 +1,9 @@
 # Test plan
 
+## Phase 8 central policy verification
+
+Exercise deterministic categories, related warning deduplication, model abstention, checked negative evidence, malformed inputs, concurrent replays, foreign reads and writes, beneficiary versions and exact paise binding. Run the live MongoDB cases against named scratch collections, with both external providers off. Verify the browser workflow with real saved message and audio inference, owner payments, history, dashboard, JSON and PDF export, session isolation, restart persistence, and mobile and reduced-motion behavior. Record provider mocks separately from live provider evidence. [Phase 8 implementation report](PHASE_8_IMPLEMENTATION_REPORT.md)
+
 The Phase 1–6 local browser regression covers empty and populated owner dashboards, synthetic browser microphone capture, output generated from stored analysis, simulator cancellation, cross-owner denials and persistence following an isolated API restart. Provider mocks and live provider verification are tracked independently. [Phase 1–6 verification report](PHASE_1_TO_6_FINAL_REPORT.md)
 
 ## Phase 4 text analysis verification

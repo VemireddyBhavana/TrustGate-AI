@@ -74,3 +74,15 @@ test('reports dashboard failure instead of presenting invented zero counts', asy
   expect(screen.queryByRole('definition')).toBeNull()
   expect(screen.queryByText('No incidents yet')).toBeNull()
 })
+
+test('shows combined assessment counts and categories from the dashboard response', async () => {
+  visit(response(200, { ...snapshot, risk: {
+    totalAssessments: 3, requiresReview: 2, restrictedSimulationAttempts: 1,
+    evidenceModalities: ['message', 'audio'],
+    concerns: [{ key: 'restricted', count: 2 }],
+    recent: [{ id: 'a'.repeat(24), concern: 'restricted', createdAt: '2026-12-10T12:00:00Z' }],
+  } }))
+  expect(await screen.findByRole('heading', { name: 'Combined risk assessments' }, { timeout: 5000 })).toBeTruthy()
+  expect(screen.getByText('Saved evidence types: Message, Audio')).toBeTruthy()
+  expect(screen.getByRole('link', { name: /Restricted/ }).getAttribute('href')).toBe(`/risk/${'a'.repeat(24)}`)
+})

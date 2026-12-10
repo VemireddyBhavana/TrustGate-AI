@@ -24,11 +24,15 @@ export function downloadAnalysisReport(incident) {
   const report = createAnalysisReport(incident)
   const safeId = String(incident.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'incident'
   const kind = ['audio', 'financial'].includes(incident.kind) ? incident.kind : 'message'
+  downloadJson(report, `trustgate-${kind}-report-${safeId}.json`)
+}
+
+export function downloadJson(report, filename) {
   const file = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(file)
   const link = document.createElement('a')
   link.href = url
-  link.download = `trustgate-${kind}-report-${safeId}.json`
+  link.download = filename
   link.hidden = true
   document.body.append(link)
   try {

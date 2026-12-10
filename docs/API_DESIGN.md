@@ -1,5 +1,19 @@
 # Planned REST API
 
+## Phase 8 combined risk endpoints
+
+| Method and path under `/api/v1` | Implemented behavior |
+| --- | --- |
+| `POST /risk/assessments` | Owner write and `Idempotency-Key`. Accepts exactly one of `incidentId` or `financialAssessmentId`, and up to three unique `supportingIncidentIds`. Loads the owner's current retained result for each selected incident and the financial assessment's stored source. Returns `201` or `200` on identical replay. |
+| `GET /risk/assessments` | Owner history. Accepts `concern`, `limit`, and an owner/filter-bound `cursor`. |
+| `GET /risk/assessments/{id}` | Owner detail with versions, coverage, disposition, actual observations, provenance, financial context, and evidence gaps. |
+| `GET /risk/assessments/{id}/report` | Owner-scoped versioned JSON projection of the saved assessment. |
+| `POST /risk/assessments/{id}/explanation` | Owner write. Consent and `en`, `hi`, or `te`. Local guidance works without the provider. The response always declares `financialAuthority:"none"`. |
+| `GET /risk/sources/financial` | Paginated owner list of recent financial assessments with bound beneficiary display context and exact paise. Existing incident history provides message/audio selectors. |
+| `GET /risk/availability` | Owner status for SMS, audio, speech, Gemini and disabled video or experimental video/voice checks. |
+
+Risk responses use `Cache-Control: no-store`. An unknown, expired or foreign record returns `404`. Errors include `409` for replay-intent conflicts or stale linked financial context, `422` for invalid evidence and request shapes, `429` for rate limits, and `503` for database or service unavailability. The financial simulator accepts its existing command shape and consults matching combined restrictions on the backend. [Contract and policy](PHASE_8_RISK_ENGINE_DESIGN.md)
+
 Base path `/api/v1`. Health, readiness, authentication, profile, text analysis and message history are implemented locally. Other endpoints remain planned. Use JSON unless marked multipart and HTTPS for any future hosted app origin. ISO 8601 UTC timestamps end in `Z`. An `Id` is an opaque ObjectId string. API fields use camel case. Persist validated schemas using the conventions in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
 
 ## Phase 4 text endpoints

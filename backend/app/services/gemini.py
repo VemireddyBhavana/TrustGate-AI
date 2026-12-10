@@ -129,7 +129,7 @@ class GeminiExplanationService:
 
     async def explain(
         self, owner, incident_id: str | None, question: str | None, consent: bool, ip, rid,
-        *, language: str = "en",
+        *, language: str = "en", saved_risk: dict | None = None,
     ):
         await self.auth.throttle(
             "gemini_explanation",
@@ -148,7 +148,25 @@ class GeminiExplanationService:
             owner=owner.user["_id"],
         )
         oid = None
-        if incident_id is not None:
+        if saved_risk is not None:
+            oid = ObjectId(saved_risk["subjectId"])
+            decision = saved_risk["decision"]
+            payload = {
+                "kind": "combined risk",
+                "coverage": decision["coverage"],
+                "findings": [
+                    {
+                        "code": item["code"], "source": item["modality"],
+                        "severity": item["severity"],
+                    }
+                    for item in saved_risk["observations"] if item["status"] == "detected"
+                ][:16],
+                "limitations": decision["missingEvidence"][:12],
+                "recommendations": decision["recommendations"],
+                "credentialRestricted": decision["concern"] == "restricted",
+                "provisionalStatus": decision["disposition"],
+            }
+        elif incident_id is not None:
             if not ObjectId.is_valid(incident_id):
                 raise self.unavailable(rid)
             oid = ObjectId(incident_id)
@@ -171,6 +189,11 @@ class GeminiExplanationService:
         local = self._local_explanation(input_data, payload["recommendations"], topic)
         if not consent:
             return self._response(oid, local, payload, mode="local_only")
+        if saved_risk is not None:
+            await self.auth.store.audit(
+                "risk_external_explanation_requested", rid, owner=owner.user["_id"],
+                target=oid, target_type="incident",
+            )
         if not self.configured:
             await self.auth.store.audit(
                 "ai_explanation_fallback",

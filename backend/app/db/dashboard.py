@@ -1,6 +1,7 @@
 from asyncio import gather
 from datetime import timedelta
 
+from app.db.risk import COLLECTION
 from app.security.tokens import now_utc
 
 ANALYSIS_KINDS = ("message", "audio", "financial")
@@ -9,6 +10,7 @@ ACTIVITY_CODES = (
     "beneficiary_created", "beneficiary_updated",
     "beneficiary_archived", "simulation_created", "simulation_cancelled",
     "payment_request_restricted", "session_revoked", "reauthentication_succeeded",
+    "risk_assessment_created", "risk_simulation_denied",
 )
 
 
@@ -41,7 +43,8 @@ async def dashboard_snapshot(store, identity):
         "as": "signal",
         "cond": {"$in": ["$$signal.severity", ["caution", "high"]]},
     }}
-    analyses, transactions, beneficiaries, activity = await gather(
+    risk_rows = store.auth.database[f"{store.auth.prefix}{COLLECTION}"]
+    analyses, transactions, beneficiaries, activity, risk_rows_data, restrictions = await gather(
         aggregate(store.incidents, [
             {"$match": visible | {"kind": {"$in": list(ANALYSIS_KINDS)}, "status": "completed"}},
             {"$lookup": {
@@ -110,6 +113,24 @@ async def dashboard_snapshot(store, identity):
             identity.owned({"event_type": {"$in": list(ACTIVITY_CODES)}, "purge_at": {"$gt": now}}),
             {"_id": 1, "event_type": 1, "created_at": 1},
         ).sort([("created_at", -1), ("_id", -1)]).limit(6).max_time_ms(5000).to_list(),
+        aggregate(risk_rows, [
+            {"$match": identity.owned({"purge_at": {"$gt": now}})},
+            {"$facet": {
+                "counts": [{"$group": {
+                    "_id": "$concern", "count": {"$sum": 1},
+                    "review": {"$sum": {"$cond": [
+                        {"$eq": ["$result.decision.independentVerification", "required"]}, 1, 0,
+                    ]}},
+                }}],
+                "recent": [
+                    {"$sort": {"created_at": -1, "_id": -1}}, {"$limit": 6},
+                    {"$project": {"concern": 1, "created_at": 1, "disposition": 1}},
+                ],
+            }},
+        ]),
+        store.auth.audits.count_documents(identity.owned({
+            "event_type": "risk_simulation_denied", "purge_at": {"$gt": now},
+        }), maxTimeMS=5000),
     )
     data = analyses[0] if analyses else {}
     by_kind = dict.fromkeys(ANALYSIS_KINDS, 0)
@@ -121,7 +142,24 @@ async def dashboard_snapshot(store, identity):
     for item in data.get("daily", []):
         if item["_id"]["day"] in days:
             days[item["_id"]["day"]][item["_id"]["kind"]] = item["count"]
+    risk = risk_rows_data[0] if risk_rows_data else {}
+    risk_counts = risk.get("counts", [])
     return {
+        "risk": {
+            "totalAssessments": sum(item["count"] for item in risk_counts),
+            "requiresReview": sum(item["review"] for item in risk_counts),
+            "restrictedSimulationAttempts": restrictions,
+            "evidenceModalities": [kind for kind, count in by_kind.items() if count],
+            "concerns": sorted(
+                ({"key": item["_id"], "count": item["count"]} for item in risk_counts),
+                key=lambda item: item["key"],
+            ),
+            "recent": [
+                {"id": str(row["_id"]), "concern": row["concern"],
+                 "createdAt": row["created_at"], "disposition": row["disposition"]}
+                for row in risk.get("recent", [])
+            ],
+        },
         "summary": {
             "totalAnalyses": sum(by_kind.values()),
             "messages": by_kind["message"],

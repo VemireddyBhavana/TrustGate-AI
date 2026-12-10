@@ -9,6 +9,7 @@ const navigation = [
     { to: '/scan', label: 'Message scanner', icon: MessageSquareText },
     { to: '/audio', label: 'Audio scanner', icon: AudioLines },
     { to: '/financial', label: 'Financial assessment', icon: ChartNoAxesCombined },
+    { to: '/risk', label: 'Central risk assessment', icon: ShieldCheck },
     { to: '/ai-assistant', label: 'AI Security Assistant', icon: Sparkles },
   ] },
   { label: 'Financial security', items: [

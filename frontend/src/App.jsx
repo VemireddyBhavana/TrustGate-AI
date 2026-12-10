@@ -22,6 +22,8 @@ const AudioScanner = lazy(() => import('./pages/AudioScanner.jsx'))
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
 const SystemStatusPage = lazy(() => import('./pages/SystemStatusPage.jsx'))
 const SecurityAssistantPage = lazy(() => import('./pages/SecurityAssistantPage.jsx'))
+const RiskWorkspace = lazy(() => import('./pages/RiskWorkspace.jsx'))
+const RiskDetailPage = lazy(() => import('./pages/RiskDetailPage.jsx'))
 
 export default function App() {
   return (
@@ -45,6 +47,9 @@ export default function App() {
           <Route path="app-help" element={<WorkspaceHelp />} />
           <Route path="scan" element={<MessageScanner />} />
           <Route path="audio" element={<AudioScanner />} />
+          <Route path="risk" element={<RiskWorkspace />} />
+          <Route path="risk/:id" element={<RiskDetailPage />} />
+          <Route path="risk/:id/report" element={<RiskDetailPage printable />} />
           <Route path="incidents" element={<HistoryPage />} />
           <Route path="incidents/:id" element={<IncidentPage />} />
           <Route path="reports" element={<HistoryPage reports />} />

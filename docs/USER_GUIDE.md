@@ -1,5 +1,7 @@
 # TrustGate AI user guide
 
+Use **Central risk assessment** to combine your saved message, audio and financial findings. Review the bound simulated payment details, evidence gaps, and suggested verification steps. The workspace provides saved history, JSON export, and a printable report. [Central risk assessment guide](CENTRAL_RISK_ENGINE_GUIDE.md)
+
 TrustGate AI is a local learning prototype. Use fictional examples or content you have permission to analyze. All payments stay in the simulator. Verify unexpected requests independently through a contact method you already trust.
 
 ## Start on Windows

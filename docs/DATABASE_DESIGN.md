@@ -1,5 +1,11 @@
 # Database design
 
+## risk_assessments
+
+Immutable Phase 8 records contain an owner and subject, optional financial-assessment ID and payment-binding digest, idempotency digest and intent fingerprint, correlation identifier, optional prior assessment reference, timestamps, schema, policy and normalization versions, concern and disposition. The result contains bounded normalized observations, source incident/result/version references, the minimized financial context, rule codes, coverage, and recommendations. The linked beneficiary context is a recorded version and ID without its destination reference.
+
+Indexes enforce unique owner and idempotency digest, owner history order, subject history, owner/payment disposition lookup and TTL deletion by `purge_at`. Reads enforce retention even before TTL cleanup. `expires_at` caps action eligibility at the earliest evidence or financial deadline. A financial record remains available for history under the retention of its financial subject, preserving credential restrictions during the original payment window. Assessment and required audit events commit atomically in the existing owner-fenced transaction. Audit events link to the subject and the record's correlation identifier. [Risk engine design](PHASE_8_RISK_ENGINE_DESIGN.md)
+
 The current product dashboard derives its values from existing `incidents`, `analysis_results`, `beneficiaries`, `simulated_transactions` and `audit_logs`. Incident-to-result joins match the owner and incident reference and exclude expired records. Reports reuse stored results and create no report collection.
 
 Phase 3 creates `users`, `sessions`, `audit_logs`, and `auth_rate_limits`. Account verification and recovery add `auth_tokens`. Phase 4 adds message `incidents` and `analysis_results`. Phase 5 extends those records with financial incidents and adds `beneficiaries` and `simulated_transactions`. Use BSON `ObjectId` for identifiers and BSON `Date` in UTC. Monetary values use integer paise, bounded by API policy. `?` denotes an optional field. The later-phase examples below illustrate proposed records.

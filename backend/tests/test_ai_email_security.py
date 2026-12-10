@@ -251,6 +251,51 @@ def test_gemini_declined_consent_keeps_general_question_local(monkeypatch):
     assert auth.audit_events == []
 
 
+def test_combined_risk_provider_receives_only_minimized_evidence_and_cannot_override(monkeypatch):
+    sent = {}
+
+    class FakeModels:
+        async def generate_content(self, *, contents, **_kwargs):
+            sent.update(json.loads(contents))
+            return SimpleNamespace(text=json.dumps({
+                "summary": "Synthetic provider response.",
+                "explanation": "Contact the person via a trusted channel.",
+                "nextSteps": ["Verify independently."],
+                "financialAuthority": "confirmed",
+            }))
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.aio = SimpleNamespace(models=FakeModels(), aclose=lambda: asyncio.sleep(0))
+
+    monkeypatch.setattr("app.services.gemini.genai.Client", FakeClient)
+    owner = SimpleNamespace(user={"_id": ObjectId()})
+    service = GeminiExplanationService(settings(), FakeAuth(), None, None)
+    record = {
+        "subjectId": str(ObjectId()),
+        "financialContext": {"amountMinor": 8888811},
+        "decision": {
+            "coverage": "limited", "concern": "restricted", "disposition": "restricted",
+            "missingEvidence": ["video_evidence"], "recommendations": ["Keep credentials private."],
+        },
+        "observations": [{
+            "code": "credential_disclosure", "modality": "audio", "severity": "restriction",
+            "status": "detected", "description": "private transcript must stay local",
+        }],
+    }
+    response = asyncio.run(service.explain(
+        owner, None, None, True, "127.0.0.1", "d" * 32, saved_risk=record,
+    ))
+    submitted = json.dumps(sent)
+    assert "credential_disclosure" in submitted and "video_evidence" in submitted
+    assert all(value not in submitted for value in (
+        "private transcript", "8888811", record["subjectId"], str(owner.user["_id"]),
+    ))
+    assert response["mode"] == "provider_unavailable"
+    assert response["financialAuthority"] == "none"
+    assert record["decision"]["disposition"] == "restricted"
+
+
 def test_gemini_api_error_logs_sanitized_category_and_status(monkeypatch):
     import logging
 

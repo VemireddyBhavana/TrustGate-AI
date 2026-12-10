@@ -13,7 +13,7 @@ Project start · 2026-12-09 (Asia/Calcutta). Phases 1–6 have passed local MVP 
 | 5. Financial and beneficiary risk | Complete | INR and scoped simulation history analysis; approval received and current Phase 5 checks re-run. |
 | 6. Audio analysis | Complete · local MVP | Bounded WAV upload, local transcription, acoustic analysis and owner-scoped saved results. Synthetic-voice detection is unavailable; audio remains opt-in. |
 | 7. Video analysis | Deferred · security gate | The separate developer owns implementation. The application keeps video disabled pending the worker and media security gates. [Integration contract](PHASE_7_INTEGRATION_CONTRACT.md) |
-| 8. Central risk and decision engine | Design prepared · implementation pending | Proposed API, evidence coverage, policy, storage, explanation and acceptance cases. [Technical design](PHASE_8_RISK_ENGINE_DESIGN.md) |
+| 8. Central risk and decision engine | Implemented · local prototype | Actual saved evidence normalization, deterministic policy, owner-scoped persistence, simulation restrictions, dashboard and reports. [Implementation report](PHASE_8_IMPLEMENTATION_REPORT.md) |
 | 9. Contact verification and simulated payment | Pending | Independent enrollment and response, review gate and audit. |
 | 10. Frontend and dashboard | In progress · partial | Landing, workspace, live dashboard, account recovery, system status and AI explanation UI are integrated; trusted-contact screens and full phase acceptance remain. |
 | 11. Security testing and deployment | Pending | Test evidence and approved local or hosted demo. |
@@ -282,6 +282,14 @@ The repeat isolated Chrome run verified actual audio upload and synthetic-device
 - Authenticated Chrome verified the audio JSON download against a saved result from a synthetic WAV. The audio dashboard count went from zero to one. The test account and its owned records were removed. The current run disabled both external providers. Earlier authorized evidence covers Resend receipt, email ownership, live Gemini responses, a physical microphone recording and the message JSON download. Live mailbox password recovery and a Resend delivery-event check remain open.
 - Reviewed tracked and proposed paths, credential matches and artifacts in reachable history, and publisher license terms. The current documentation redacts private interactive references already present in previous commits. GitHub did not expose the Phase 7 branch for a direct comparison. The media handoff and Phase 8 design await owner review. [Final checkpoint](PHASE_1_TO_6_FINAL_REPORT.md)
 
+### Phase 8 central risk engine · 2026-12-10
+
+- Local implementation branch `feature/phase-8-risk-engine` started at `79e65d3`. The six Phase 1–6 checkpoint documents remain staged in their reviewed form. Automatic approval review did not recognize the attached approval for a local commit. Publication is held because older reachable commits contain private documentation references. Phase 8 changes remain unstaged.
+- Implemented owner-scoped evidence adapters for saved message, transcription, financial and beneficiary findings. `phase8-categorical-1` applies explicit evidence coverage, correlated warning deduplication, and credential precedence. MongoDB stores immutable results and audits. The simulator checks current owner, exact amount, recipient and source bindings using its existing transaction.
+- Chrome used FastAPI and authenticated TLS MongoDB for actual SMS inference and WAV transcription, a synthetic beneficiary and financial assessment, combined findings, simulation denial, local fallback, owner isolation, dashboard, JSON download, printable PDF and persistence after API restart. Video and synthetic voice remain unavailable. Combined Gemini was verified with consent behavior, local fallback and isolated response-validator tests. Live combined Gemini remains open.
+- The final suites passed 113 backend, 37 live MongoDB, and 53 frontend tests, with no failures or skips. Ruff, ESLint, the production build, Mermaid and Git whitespace checks passed. npm and OSV-backed Python audits reported no known vulnerabilities. The final Chrome run recorded an eligible simulation as paused and rejected the credential-linked case with HTTP `422`.
+- The video developer can integrate the typed adapter after the Phase 7 gates. Independent contact verification remains Phase 9 work. [Phase 8 results and limitations](PHASE_8_IMPLEMENTATION_REPORT.md) · [Phase 9 handoff](PHASE_9_INTEGRATION_CONTRACT.md)
+
 ## Change history
 
 | Date (Asia/Calcutta) | Change |
@@ -297,3 +305,4 @@ The repeat isolated Chrome run verified actual audio upload and synthetic-device
 | 2026-12-10 | Reproduced and fixed Gemini structured-schema incompatibility; verified one current-key synthetic response; isolated live providers from MongoDB tests; reran local regression checks and documented remaining manual gates. |
 | 2026-12-10 | Verified live Gemini scenarios, Resend email verification, authenticated browser dashboard, message JSON download, physical mic recording, upload session refresh fix, and full regression checks. |
 | 2026-12-10 | Rechecked the published Phase 1–6 branch, verified audio JSON in Chrome, reran regressions and build, and prepared the Phase 7 contract and Phase 8 design. |
+| 2026-12-10 | Implemented and locally verified the central risk workspace and policy, including explicit model gaps, saved results, reporting and simulator restrictions. |

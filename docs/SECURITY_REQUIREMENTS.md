@@ -1,5 +1,11 @@
 # Security requirements
 
+## Phase 8 combined risk controls
+
+Derive the actor from the active session, require exact Origin and CSRF for writes and apply owner quotas. Validate bounded reference lists and require a request key for assessment creation. Reject arbitrary findings, amounts and concern overrides. Validate evidence ownership and result versions before calculating a decision.
+
+The simulator must enforce the strongest retained applicable restriction and compare the bound amount, destination version, and source result versions inside its owner-fenced transaction. Missing modalities and provider failures cannot weaken a credential restriction. Protect assessment history, report and explanation reads with the same owner predicate. Exclude raw media, transcript text, destination details and provider secrets from Phase 8 persistence, exports and telemetry.
+
 The current assistant maps free-form questions to predefined topics before any provider call. Per-request consent controls external processing. Optional provider requests have deadlines and the assistant accepts only bounded structured responses. Printable reports omit private evidence excerpts, transcript text and simulator destination details.
 
 ## Phase 5 implemented controls
