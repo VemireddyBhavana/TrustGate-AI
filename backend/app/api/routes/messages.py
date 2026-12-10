@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -54,8 +55,13 @@ async def history(
     cursor: Annotated[str | None, Query(max_length=128)] = None,
     kind: SourceKind | None = None,
     status: Literal["completed"] | None = None,
+    q: Annotated[str | None, Query(max_length=80)] = None,
+    fromDate: date | None = None,
+    toDate: date | None = None,
 ):
-    return await messages.list(owner, correlation(request), limit, cursor, kind)
+    return await messages.list(
+        owner, correlation(request), limit, cursor, kind, status, q, fromDate, toDate
+    )
 
 
 @router.get("/incidents/{incident_id}")

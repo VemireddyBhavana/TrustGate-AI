@@ -1,7 +1,16 @@
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.api.dependencies import Owner, RecentOwner, Service, WritableOwner, client_ip, correlation
-from app.schemas.accounts import LoginInput, PasswordInput, ProfileUpdate, RegistrationInput
+from app.schemas.accounts import (
+    EmailInput,
+    LoginInput,
+    PasswordChangeInput,
+    PasswordInput,
+    PasswordResetInput,
+    ProfileUpdate,
+    RegistrationInput,
+    TokenInput,
+)
 from app.security.tokens import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
@@ -37,6 +46,7 @@ def profile(user: dict) -> dict:
         "displayName": user["display_name"],
         "locale": user["locale"],
         "emailVerified": user["email_verified"],
+        "securityAlertsEnabled": user.get("security_alerts_enabled", False),
         "createdAt": user["created_at"].isoformat().replace("+00:00", "Z"),
     }
 
@@ -76,8 +86,90 @@ async def register(data: RegistrationInput, request: Request, service: Service):
         request.headers.get("x-csrf-token"),
         correlation(request),
     )
-    await service.register(data, client_ip(request), correlation(request))
-    return {"status": "registered"}
+    return await service.register(data, client_ip(request), correlation(request))
+
+
+@router.post("/auth/email/verify")
+async def verify_email(
+    data: TokenInput, request: Request, service: Service
+):
+    service.require_preauth(
+        request.headers.get("origin"),
+        request.cookies.get(PREAUTH_COOKIE),
+        request.headers.get("x-csrf-token"),
+        correlation(request),
+    )
+    return await service.verify_email(
+        data.token.get_secret_value(), client_ip(request), correlation(request)
+    )
+
+
+@router.post("/auth/email/resend")
+async def resend_email(
+    data: EmailInput,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    service: Service,
+):
+    service.require_preauth(
+        request.headers.get("origin"),
+        request.cookies.get(PREAUTH_COOKIE),
+        request.headers.get("x-csrf-token"),
+        correlation(request),
+    )
+    message = await service.request_email_verification(
+        data.email, client_ip(request), correlation(request)
+    )
+    if message is not None:
+        background_tasks.add_task(
+            service.deliver_email_verification, message, correlation(request)
+        )
+    return {"status": "accepted"}
+
+
+@router.post("/auth/password/forgot")
+async def forgot_password(
+    data: EmailInput,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    service: Service,
+):
+    service.require_preauth(
+        request.headers.get("origin"),
+        request.cookies.get(PREAUTH_COOKIE),
+        request.headers.get("x-csrf-token"),
+        correlation(request),
+    )
+    message = await service.request_password_reset(
+        data.email, client_ip(request), correlation(request)
+    )
+    if message is not None:
+        background_tasks.add_task(
+            service.deliver_password_reset, message, correlation(request)
+        )
+    return {"status": "accepted"}
+
+
+@router.post("/auth/password/reset")
+async def reset_password(
+    data: PasswordResetInput,
+    request: Request,
+    response: Response,
+    service: Service,
+):
+    service.require_preauth(
+        request.headers.get("origin"),
+        request.cookies.get(PREAUTH_COOKIE),
+        request.headers.get("x-csrf-token"),
+        correlation(request),
+    )
+    result = await service.reset_password(
+        data.token.get_secret_value(),
+        data.newPassword.get_secret_value(),
+        correlation(request),
+    )
+    clear_session(response)
+    return result
 
 
 @router.post("/auth/login")
@@ -130,9 +222,35 @@ async def reauthenticate(
     return {"recentUntil": until.isoformat().replace("+00:00", "Z")}
 
 
+@router.post("/auth/password/change")
+async def change_password(
+    data: PasswordChangeInput,
+    request: Request,
+    response: Response,
+    service: Service,
+    identity: RecentOwner,
+):
+    result = await service.change_password(
+        identity, data.newPassword.get_secret_value(), client_ip(request), correlation(request)
+    )
+    clear_session(response)
+    return result
+
+
 @router.get("/users/me")
 async def me(identity: Owner):
     return profile(identity.user)
+
+
+@router.get("/auth/session")
+async def session(identity: Owner, service: Service):
+    data = identity.session
+    now = now_utc()
+    recent = service.recent_until(data)
+    return {
+        "expiresAt": data["expires_at"],
+        "recentUntil": recent if recent and recent > now else None,
+    }
 
 
 @router.patch("/users/me")

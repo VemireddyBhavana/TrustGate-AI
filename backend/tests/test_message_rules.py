@@ -83,6 +83,16 @@ def test_payment_verb_with_direct_currency_or_scale():
     assert not scan("Never send ₹500 to an unknown recipient.").financialIntent
 
 
+def test_urgent_amount_request_with_past_participle_is_detected():
+    result = scan(
+        "Urgent: I need ₹50,000 sent to my new payment account right now."
+    )
+    codes = {item.code for item in result.signals}
+    assert result.financialIntent
+    assert result.candidateAmountMinor == 5_000_000
+    assert {"urgency", "financial_intent", "claimed_beneficiary"} <= codes
+
+
 def test_url_characteristics_are_offline(monkeypatch):
     import socket
 

@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from email_validator import validate_email
@@ -16,8 +17,8 @@ COMMON_PASSWORDS = frozenset(
         "administrator123",
     }
 )
-DEMO_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
 Locale = Literal["en", "te", "hi"]
+TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 
 class StrictInput(BaseModel):
@@ -63,8 +64,6 @@ class RegistrationInput(LoginInput):
 
     @model_validator(mode="after")
     def account_policy(self):
-        if self.email.rsplit("@", 1)[1] not in DEMO_DOMAINS:
-            raise ValueError("Use an example.com, example.net, or example.org login ID.")
         password = self.password.get_secret_value()
         if (
             len(password) < 15
@@ -75,9 +74,61 @@ class RegistrationInput(LoginInput):
         return self
 
 
+class EmailInput(StrictInput):
+    email: str = Field(min_length=3, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return validate_email(value.strip(), check_deliverability=False).normalized
+
+
+class TokenInput(StrictInput):
+    token: SecretStr = Field(min_length=43, max_length=43)
+
+    @field_validator("token")
+    @classmethod
+    def validate_token(cls, value: SecretStr) -> SecretStr:
+        if not TOKEN_PATTERN.fullmatch(value.get_secret_value()):
+            raise ValueError("Invalid token format.")
+        return value
+
+
+def new_passphrase(value: SecretStr) -> SecretStr:
+    password = value.get_secret_value()
+    if len(password.encode("utf-8")) > 512:
+        raise ValueError("Password exceeds the byte limit.")
+    if (
+        len(password) < 15
+        or len(set(password)) == 1
+        or password.casefold().strip() in COMMON_PASSWORDS
+    ):
+        raise ValueError("Use a less common passphrase of at least 15 characters.")
+    return value
+
+
+class PasswordResetInput(TokenInput):
+    newPassword: SecretStr = Field(min_length=15, max_length=128)
+
+    @field_validator("newPassword")
+    @classmethod
+    def validate_new_password(cls, value: SecretStr) -> SecretStr:
+        return new_passphrase(value)
+
+
+class PasswordChangeInput(StrictInput):
+    newPassword: SecretStr = Field(min_length=15, max_length=128)
+
+    @field_validator("newPassword")
+    @classmethod
+    def validate_new_password(cls, value: SecretStr) -> SecretStr:
+        return new_passphrase(value)
+
+
 class ProfileUpdate(StrictInput):
     displayName: str | None = Field(default=None, min_length=1, max_length=80)
     locale: Locale | None = None
+    securityAlertsEnabled: bool | None = None
 
     @model_validator(mode="after")
     def allowed_changes(self):

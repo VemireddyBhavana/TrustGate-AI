@@ -1,0 +1,159 @@
+from asyncio import gather
+from datetime import timedelta
+
+from app.security.tokens import now_utc
+
+ANALYSIS_KINDS = ("message", "audio", "financial")
+ACTIVITY_CODES = (
+    "message_analyzed", "audio_analyzed", "financial_assessment_completed",
+    "beneficiary_created", "beneficiary_updated",
+    "beneficiary_archived", "simulation_created", "simulation_cancelled",
+    "payment_request_restricted", "session_revoked", "reauthentication_succeeded",
+)
+
+
+async def aggregate(collection, pipeline):
+    cursor = await collection.aggregate(pipeline, maxTimeMS=5000)
+    return await cursor.to_list()
+
+
+async def dashboard_snapshot(store, identity):
+    now = now_utc()
+    first_day = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=13)
+    visible = identity.owned({"is_demo_seed": False, "purge_at": {"$gt": now}})
+    owner = identity.user["_id"]
+    financial = {"$eq": ["$kind", "financial"]}
+    audio = {"$eq": ["$kind", "audio"]}
+    signal_array = {"$ifNull": [
+        {"$cond": [audio, "$evidence.result.textAnalysis.signals", "$evidence.result.signals"]},
+        [],
+    ]}
+    findings = {"$filter": {
+        "input": {"$ifNull": ["$evidence.result.findings", []]},
+        "as": "finding",
+        "cond": {"$and": [
+            {"$in": ["$$finding.severity", ["review", "restriction"]]},
+            {"$eq": ["$$finding.status", "detected"]},
+        ]},
+    }}
+    signals = {"$filter": {
+        "input": signal_array,
+        "as": "signal",
+        "cond": {"$in": ["$$signal.severity", ["caution", "high"]]},
+    }}
+    analyses, transactions, beneficiaries, activity = await gather(
+        aggregate(store.incidents, [
+            {"$match": visible | {"kind": {"$in": list(ANALYSIS_KINDS)}, "status": "completed"}},
+            {"$lookup": {
+                "from": store.results.name, "localField": "analysis_id", "foreignField": "_id",
+                "let": {"incident": "$_id"},
+                "pipeline": [
+                    {"$match": {"owner_id": owner, "purge_at": {"$gt": now},
+                                "$expr": {"$eq": ["$incident_id", "$$incident"]}}},
+                    {"$project": {"_id": 0, "result.signals": 1, "result.textAnalysis.signals": 1,
+                                  "result.findings": 1}},
+                ],
+                "as": "evidence",
+            }},
+            {"$unwind": "$evidence"},
+            {"$set": {"indicators": {"$cond": [financial, findings, signals]}}},
+            {"$facet": {
+                "counts": [{"$group": {
+                    "_id": "$kind", "count": {"$sum": 1},
+                    "suspicious": {
+                        "$sum": {"$cond": [{"$gt": [{"$size": "$indicators"}, 0]}, 1, 0]}
+                    },
+                }}],
+                "daily": [
+                    {"$match": {"created_at": {"$gte": first_day}}},
+                    {"$group": {
+                        "_id": {
+                            "day": {
+                                "$dateToString": {
+                                    "date": "$created_at",
+                                    "format": "%Y-%m-%d",
+                                }
+                            },
+                            "kind": "$kind",
+                        },
+                        "count": {"$sum": 1},
+                    }},
+                ],
+                "categories": [
+                    {"$project": {"categories": {"$setUnion": ["$indicators.category", []]}}},
+                    {"$unwind": "$categories"},
+                    {"$group": {"_id": "$categories", "count": {"$sum": 1}}},
+                    {"$sort": {"count": -1, "_id": 1}}, {"$limit": 10},
+                ],
+                "recent": [
+                    {"$sort": {"created_at": -1, "_id": -1}}, {"$limit": 6},
+                    {"$project": {"kind": 1, "preview": 1, "created_at": 1, "analysis_id": 1,
+                                  "indicator_count": 1,
+                                  "requiresReview": {"$gt": [{"$size": "$indicators"}, 0]}}},
+                ],
+            }},
+        ]),
+        aggregate(store.transactions, [
+            {"$match": visible},
+            {"$group": {
+                "_id": {"$cond": [
+                    {"$and": [{"$eq": ["$state", "ready_for_review"]},
+                              {"$lte": ["$assessment_valid_until", now]}]},
+                    "paused", "$state",
+                ]},
+                "count": {"$sum": 1},
+            }},
+            {"$sort": {"_id": 1}},
+        ]),
+        store.beneficiaries.count_documents(identity.owned({"status": "active"}), maxTimeMS=5000),
+        store.auth.audits.find(
+            identity.owned({"event_type": {"$in": list(ACTIVITY_CODES)}, "purge_at": {"$gt": now}}),
+            {"_id": 1, "event_type": 1, "created_at": 1},
+        ).sort([("created_at", -1), ("_id", -1)]).limit(6).max_time_ms(5000).to_list(),
+    )
+    data = analyses[0] if analyses else {}
+    by_kind = dict.fromkeys(ANALYSIS_KINDS, 0)
+    by_kind.update((item["_id"], item["count"]) for item in data.get("counts", []))
+    days = {
+        (first_day + timedelta(days=offset)).date().isoformat(): dict.fromkeys(ANALYSIS_KINDS, 0)
+        for offset in range(14)
+    }
+    for item in data.get("daily", []):
+        if item["_id"]["day"] in days:
+            days[item["_id"]["day"]][item["_id"]["kind"]] = item["count"]
+    return {
+        "summary": {
+            "totalAnalyses": sum(by_kind.values()),
+            "messages": by_kind["message"],
+            "audio": by_kind["audio"],
+            "financial": by_kind["financial"],
+            "suspiciousIncidents": sum(item["suspicious"] for item in data.get("counts", [])),
+            "beneficiaries": beneficiaries,
+            "simulatedPayments": sum(item["count"] for item in transactions),
+            "pendingReviews": sum(
+                item["count"]
+                for item in transactions
+                if item["_id"] in {"paused", "ready_for_review"}
+            ),
+        },
+        "timeline": [{"day": day, **counts} for day, counts in days.items()],
+        "indicatorCategories": [
+            {"key": item["_id"], "count": item["count"]} for item in data.get("categories", [])
+        ],
+        "paymentStates": [{"key": item["_id"], "count": item["count"]} for item in transactions],
+        "recentIncidents": [
+            {
+                "id": str(item["_id"]),
+                "analysisId": str(item["analysis_id"]),
+                "kind": item["kind"],
+                "label": item.get("preview") or "Financial assessment",
+                "createdAt": item["created_at"], "indicatorCount": item.get("indicator_count"),
+                "requiresReview": item["requiresReview"],
+            }
+            for item in data.get("recent", [])
+        ],
+        "activity": [
+            {"id": str(item["_id"]), "event": item["event_type"], "createdAt": item["created_at"]}
+            for item in activity
+        ],
+    }

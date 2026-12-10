@@ -1,6 +1,8 @@
 # Local audio analysis
 
-Open [Scan a recording](http://127.0.0.1:5173/audio) after signing in. Upload a 16-bit PCM WAV that you own or have permission to analyze. Use the language hint when you know the language. Review the transcript against the recording before acting on an amount or an instruction. Any payment request in TrustGate AI remains a simulation.
+The scanner accepts one file by picker or drag and drop. It computes a local waveform and duration from the PCM samples in a supported WAV. Remove or replace the selection to clear permission and require a fresh consent check. The server repeats format and duration validation on submission.
+
+Open [Scan a recording](http://127.0.0.1:5173/audio) after signing in. Record with the microphone or upload a 16-bit PCM WAV that you own or have permission to analyze. Microphone capture starts only after you select the record button; its live waveform and audio stay in the browser until you confirm permission and submit the analysis. The browser converts supported recordings to 16 kHz mono PCM WAV in memory. If microphone capture or conversion is unavailable, upload a WAV instead. Use the language hint when you know the language. Review the transcript against the recording before acting on an amount or an instruction. Any payment request in TrustGate AI remains a simulation.
 
 ## Setup on Windows
 
@@ -47,20 +49,25 @@ $fixtureVoice.Dispose()
 
 ```mermaid
 flowchart TD
-    A[Owner selects WAV and confirms permission] --> B[Session and CSRF checks]
-    B --> C[Stream to private scratch with byte cap]
-    C --> D[Validate RIFF headers and copy PCM samples]
-    D --> E[FFprobe checks PCM metadata]
-    E --> F[FFmpeg normalizes 16 kHz mono]
-    F --> G[Compute acoustic measurements]
-    F --> H[Run bounded local speech inference]
-    H --> I[Check transcript wording and redact sensitive spans]
-    G --> J[Persist structured analysis and audit together]
-    I --> J
-    J --> K[Owner reviews results]
+    A[Owner records locally or selects WAV] --> B{Input type}
+    B -->|Microphone| C[Browser captures on explicit action and converts in memory]
+    B -->|Existing WAV| D[Owner selects a 16-bit PCM file]
+    C --> E[Owner confirms permission and submits]
+    D --> E
+    E --> F[Session and CSRF checks]
+    F --> G[Stream to private scratch with byte cap]
+    G --> H[Validate RIFF headers and copy PCM samples]
+    H --> I[FFprobe checks PCM metadata]
+    I --> J[FFmpeg normalizes 16 kHz mono]
+    J --> K[Compute acoustic measurements]
+    J --> L[Run bounded local speech inference]
+    L --> M[Check transcript wording and redact sensitive spans]
+    K --> N[Persist structured analysis and audit together]
+    M --> N
+    N --> O[Owner reviews results]
 ```
 
-Owner sessions, Origin and CSRF checks run before streaming. The default limit is 10 MiB, 60 seconds, one or two channels, and an input sample rate of 8–48 kHz. The route also limits total multipart overhead, part headers, the number of fields, upload time, and concurrent jobs. It uses server-controlled filenames and an owner rate limit of three scans per default one-minute window. Other formats require separate validation.
+Microphone capture requires browser permission and supported `MediaRecorder`, Web Audio, and offline rendering APIs. The application caps capture time and temporary recording bytes using the live server limits, then checks the converted WAV against the same byte and duration limits. It does not stream microphone audio to the API. The server receives audio only after the owner confirms permission and submits; microphone tracks stop when recording ends, setup fails, or the page closes. Owner sessions, Origin and CSRF checks run before upload. The default server limit is 10 MiB, 60 seconds, one or two channels, and an input sample rate of 8–48 kHz. The route also limits total multipart overhead, part headers, the number of fields, upload time, and concurrent jobs. It uses server-controlled filenames and an owner rate limit of three scans per default one-minute window. Other formats require separate validation.
 
 The supported WAV parser checks RIFF size, stream structure, PCM parameters and duration. It copies only the audio sample bytes into a new canonical WAV before native parsing. FFmpeg is run without a shell, forced to the WAV demuxer, with a local file-and-pipe protocol allowlist, one decode thread, a time limit, and bounded decoded output. Speech runs in a separate local subprocess with a 70-second timeout and offline artifact settings. This is a local prototype. The child processes inherit the workstation account's filesystem permissions, and the app has no operating-system sandbox or hard memory quotas.
 
@@ -133,7 +140,7 @@ sequenceDiagram
 
 Private recordings and unredacted transcript strings are temporary. If the transcript mentions credentials, the stored transcript and segment text are withheld and candidate amounts are cleared. Other transcript text is redacted using the existing private-value and URL checks, plus a guard for English digit sequences spoken as words. Redaction cannot identify every personal name or correctly infer every sensitive span from misheard speech. Use consented material and share generated findings carefully. Normal completion, rejection, and controlled timeouts clean up scratch data. Abrupt workstation or process termination can leave temporary files under the ignored private scratch root.
 
-MongoDB retains the redacted transcript, model metadata, and measured findings for 90 days. Owner and expiry checks apply before TTL deletion. The raw recording and original filename never appear in the result or audit. The saved audio incident can inform a simulated financial assessment. A qualifying spoken credential request blocks simulation creation.
+MongoDB retains the redacted transcript, model metadata, and measured findings for 90 days. Owner and expiry checks apply before TTL deletion. The raw recording and original filename never appear in the result or audit. The saved audio incident can inform a simulated financial assessment. A qualifying spoken credential request blocks simulation creation. The owner can export saved analysis as a local JSON report; it may contain sensitive transcript text and should be kept private.
 
 ## Phase 7 reuse
 

@@ -7,17 +7,32 @@ annotated-types==0.8.0
 anyio==4.16.0
     # via
     #   fastapi
+    #   google-genai
+    #   httpx
     #   starlette
 argon2-cffi==25.1.0
     # via trustgate-ai-backend (backend/pyproject.toml)
 argon2-cffi-bindings==26.2.0
     # via argon2-cffi
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+    #   requests
 cffi==2.1.1
-    # via argon2-cffi-bindings
+    # via
+    #   argon2-cffi-bindings
+    #   cryptography
+charset-normalizer==3.5.3
+    # via requests
 click==8.5.1
     # via uvicorn
 cloudpickle==3.1.3
     # via joblib
+cryptography==51.0.1
+    # via google-auth
+distro==1.9.0
+    # via google-genai
 dnspython==2.9.2
     # via
     #   email-validator
@@ -26,12 +41,26 @@ email-validator==2.4.0
     # via trustgate-ai-backend (backend/pyproject.toml)
 fastapi==0.166.0
     # via trustgate-ai-backend (backend/pyproject.toml)
+google-auth==2.63.4
+    # via google-genai
+google-genai==1.75.0
+    # via trustgate-ai-backend (backend/pyproject.toml)
 h11==0.16.0
-    # via uvicorn
+    # via
+    #   httpcore
+    #   uvicorn
+httpcore==1.0.9
+    # via httpx
+httpx==0.29.0
+    # via
+    #   trustgate-ai-backend (backend/pyproject.toml)
+    #   google-genai
 idna==3.21
     # via
     #   anyio
     #   email-validator
+    #   httpx
+    #   requests
 joblib==1.6.0
     # via scikit-learn
 narwhals==2.31.0
@@ -42,12 +71,17 @@ numpy==2.5.5
     #   scipy
 opentelemetry-api==1.46.1
     # via fastapi
+pyasn1==0.6.5
+    # via pyasn1-modules
+pyasn1-modules==0.4.2
+    # via google-auth
 pycparser==3.12
     # via cffi
 pydantic==2.14.4
     # via
     #   trustgate-ai-backend (backend/pyproject.toml)
     #   fastapi
+    #   google-genai
     #   pydantic-settings
 pydantic-core==2.50.5
     # via pydantic
@@ -59,22 +93,35 @@ pymongo==4.20.2
     # via trustgate-ai-backend (backend/pyproject.toml)
 python-dotenv==1.2.4
     # via pydantic-settings
+requests==2.34.2
+    # via
+    #   google-auth
+    #   google-genai
+    #   resend
+resend==2.57.0
+    # via trustgate-ai-backend (backend/pyproject.toml)
 scikit-learn==1.9.1
     # via trustgate-ai-backend (backend/pyproject.toml)
 scipy==1.18.1
     # via scikit-learn
+sniffio==1.3.1
+    # via google-genai
 starlette==1.10.0
     # via fastapi
+tenacity==9.1.4
+    # via google-genai
 threadpoolctl==3.8.0
     # via scikit-learn
 typing-extensions==4.16.0
     # via
     #   anyio
     #   fastapi
+    #   google-genai
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   pydantic-settings
+    #   resend
     #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
@@ -82,5 +129,9 @@ typing-inspection==0.4.5
     #   fastapi
     #   pydantic
     #   pydantic-settings
+urllib3==2.8.0
+    # via requests
 uvicorn==0.56.0
     # via trustgate-ai-backend (backend/pyproject.toml)
+websockets==16.1.1
+    # via google-genai

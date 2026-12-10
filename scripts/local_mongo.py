@@ -249,7 +249,12 @@ async def migrate_project_validators(database) -> None:
     # Only upgrade recognized validators in the dedicated workspace database.
     sys.path.insert(0, str(ROOT / "backend"))
     try:
-        from app.db.auth import LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR, VALIDATORS
+        from app.db.auth import (
+            LEGACY_AUDIT_VALIDATOR,
+            LEGACY_USER_VALIDATOR,
+            PHASE4_AUDIT_VALIDATOR,
+            VALIDATORS,
+        )
         from app.db.messages import (
             MESSAGE_VALIDATORS,
             PHASE4_INCIDENT_VALIDATOR,
@@ -259,6 +264,7 @@ async def migrate_project_validators(database) -> None:
         sys.path.pop(0)
     migrations = (
         ("audit_logs", (LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR), VALIDATORS["audit_logs"]),
+        ("users", (LEGACY_USER_VALIDATOR,), VALIDATORS["users"]),
         (
             "incidents",
             (PHASE4_INCIDENT_VALIDATOR, PHASE5_INCIDENT_VALIDATOR),

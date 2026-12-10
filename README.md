@@ -4,7 +4,7 @@
 
 **Stop Fraud Before Money Is Transferred.**
 
-TrustGate AI is a planned educational cybersecurity application for people deciding how to respond to suspicious financial requests. It will explain signals such as urgency, secrecy, requests for credentials, and unfamiliar recipients, then demonstrate how an independent check can interrupt the path to a payment.
+TrustGate AI is an educational cybersecurity prototype for people deciding how to respond to suspicious financial requests. It explains signals such as urgency, secrecy, requests for credentials, and unfamiliar recipients, and demonstrates a simulated pause-and-review workflow.
 
 ## The problem
 
@@ -26,7 +26,7 @@ The proposed stack is React and Vite, Tailwind CSS, React Router, Recharts, and 
 
 ## Development status and roadmap
 
-Authenticated message scans use a trained English SMS spam classifier where supported, check wording and links offline, and store bounded evidence in MongoDB. Selected Hindi and Telugu cues have rule coverage. Phase 5 adds owner-scoped simulator beneficiaries, INR financial assessments, and simulated request history. New accounts have empty history and receive a review finding when payment history is insufficient. [Progress](docs/PROGRESS.md) · [Financial risk guide](docs/FINANCIAL_RISK_GUIDE.md)
+Authenticated message scans use a trained English SMS spam classifier where supported, check wording and links offline, and store bounded evidence in MongoDB. Selected Hindi and Telugu cues have rule coverage. The local website includes owner-scoped simulator beneficiaries, INR financial assessments, audio analysis when explicitly enabled, security reports, email account workflows, and an optional consent-gated Gemini explanation. New accounts have empty history and receive a review finding when payment history is insufficient. This is not a production or live fraud-prevention service. [Progress](docs/PROGRESS.md) · [Financial risk guide](docs/FINANCIAL_RISK_GUIDE.md) · [Email and Gemini setup](docs/EMAIL_AI_SETUP.md)
 
 1. Cybersecurity fundamentals, requirements, and system design
 2. Environment setup and project initialization
@@ -44,6 +44,8 @@ Authenticated message scans use a trained English SMS spam classifier where supp
 [Ten-day plan, dependencies, and acceptance criteria](docs/PROJECT_PLAN.md)
 
 ## Run locally on Windows
+
+See the [user guide](docs/USER_GUIDE.md) for the main browser flows and the [Phase 1–6 verification report](docs/PHASE_1_TO_6_FINAL_REPORT.md) for measured results and open provider checks.
 
 The verified project runtimes are Node.js 24.23.0 and Python 3.12.13, with Git, uv, OpenSSL from Git for Windows, and MongoDB Community 8.0.40. The project can use portable runtimes from `.local/runtime` and an isolated Python environment at `backend/.venv`. [Installation and configuration guide](docs/DEVELOPMENT_SETUP.md)
 
@@ -63,7 +65,7 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Fron
 
 Use the same script with `TestBackend`, `TestDatabase`, `TestFrontend`, `Lint`, `Build`, or `Check`. The database suite requires the running workspace replica set. Stop Vite and FastAPI with `Ctrl+C` in their terminals, then run `DatabaseStop` to preserve the local database files for the next session. [Testing and troubleshooting](docs/DEVELOPMENT_SETUP.md#check-and-test)
 
-Open `/register` and enter a demo email under `example.com`, `example.net`, or `example.org`, plus a passphrase of at least 15 characters. Then sign in at `/login` and view `/profile`. The Backend command creates local authentication keys inside the ignored, access-controlled `.local/auth` folder. The prototype uses demo login identifiers with unverified email ownership. [Authentication guide](docs/AUTHENTICATION_GUIDE.md)
+Open `/register` and use an email address you control plus a passphrase of at least 15 characters. Then sign in at `/login` and view `/profile`. When live Resend is configured, verify the mailbox before sign-in; without it, email ownership is not verified and delivery-dependent account recovery is unavailable. The Backend command creates local authentication keys inside the ignored, access-controlled `.local/auth` folder. Optional provider setup is described in [EMAIL_AI_SETUP.md](docs/EMAIL_AI_SETUP.md). [Authentication guide](docs/AUTHENTICATION_GUIDE.md)
 
 ## Scan a message
 

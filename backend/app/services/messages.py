@@ -1,3 +1,6 @@
+import re
+from datetime import UTC, datetime, time
+
 from anyio import Semaphore, WouldBlock, to_thread
 from bson import ObjectId
 
@@ -70,8 +73,10 @@ class MessageService:
                 401, "authentication_required", "Sign in to continue.", correlation=request_id
             )
         return public_incident(*pair)
-
-    async def list(self, owner, request_id, limit, cursor, kind=None):
+    async def list(
+        self, owner, request_id, limit, cursor, kind=None, status=None, search=None,
+        start=None, end=None,
+    ):
         await self.auth.throttle(
             "message_read",
             "owner",
@@ -81,8 +86,25 @@ class MessageService:
         )
         oid = owner.user["_id"]
         scope = f"incident_cursor:{kind}" if kind else "incident_cursor"
+        criteria = {}
+        keyword = search.strip() if search else ""
+        if keyword:
+            criteria["preview"] = {"$regex": re.escape(keyword), "$options": "i"}
+        if status:
+            criteria["status"] = status
+        if start or end:
+            if start and end and start >= end:
+                raise ApiError(
+                    422, "invalid_date_range", "Choose an end date after the start date.",
+                    correlation=request_id,
+                )
+            criteria["created_at"] = (
+                {"$gte": datetime.combine(start, time.min, tzinfo=UTC)} if start else {}
+            ) | ({"$lt": datetime.combine(end, time.min, tzinfo=UTC)} if end else {})
+        if criteria:
+            scope = f"{scope}:{status}:{start}:{end}:{keyword}"
         before = decode_cursor(self.auth.tokens, scope, oid, cursor, request_id) if cursor else None
-        rows = await self.store.list_owned(owner, limit, before, kind)
+        rows = await self.store.list_owned(owner, limit, before, kind, criteria)
         return {
             "items": [public_incident(item) for item in rows[:limit]],
             "nextCursor": cursor_for(self.auth.tokens, scope, oid, rows[limit - 1])

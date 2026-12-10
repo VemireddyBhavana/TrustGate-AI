@@ -29,7 +29,7 @@ Missing and cross-owner records have the same `404` response. Cursors are signed
 
 | Type | Fields |
 | --- | --- |
-| `Profile` | `id`, `email`, `displayName` (1–80 chars), `locale` (`en`, `te`, `hi`), `emailVerified` (currently false), `createdAt`. |
+| `Profile` | `id`, `email`, `displayName` (1–80 chars), `locale` (`en`, `te`, `hi`), `emailVerified`, `securityAlertsEnabled`, `createdAt`. |
 | `SessionView` | `profile:Profile`, `accessExpiresAt`, `sessionExpiresAt`. Send authentication and CSRF cookies through response headers. |
 | `Analysis` | `id`, `resultVersion`, `rulesetVersion`, `score:int\|null`, `band:low\|medium\|high\|null`, `coverage:usable\|limited`, `language:en\|te\|hi\|mixed\|unknown`, `signals:[{code,source,weight,reason}]`, `checks:[{code,status,reason}]`, `recommendations:[{code,text}]`, optional `candidateAmountMinor:int\|null`, `amountAmbiguous:bool`, `payment:Payment`, `modelEvidence:[{artifactId,status,indicator?}]`. Material candidate amounts derive from allowed structured values. The API maps stored reason codes to localized safe templates. |
 | `Payment` | `currency:"INR"`, `amountMinor:int` (`1`–`100000000`), `beneficiaryId:Id`, `beneficiaryAlias` (1–60 characters, simulated). |
@@ -46,24 +46,31 @@ Missing and cross-owner records have the same `404` response. Cursors are signed
 | Method and path | Access | Request → success | Key errors |
 | --- | --- | --- | --- |
 | `GET /auth/csrf` | Public | No body → `200 {csrfToken}` with a signed challenge cookie. Anonymous POSTs require the challenge in `X-CSRF-Token`, its cookie, and an allowed exact Origin. | `403`, `503`. |
-| `POST /auth/register` | Public | `{email,password,displayName,locale?}` → `201 {status:"registered"}`. Normalize email, validate password bounds of 15–128 characters plus a 512-byte limit, and use a controlled demo email namespace. | `409 registration_unavailable` safe duplicate response, `422`, `429`. |
+| `POST /auth/register` | Public | `{email,password,displayName,locale?}` → `201 {status:"registered",verificationEmail:"accepted"\|"unavailable"\|"failed"}`. Normalize a syntactically valid email without contacting its domain; send an ownership link when configured. | `409 registration_unavailable` safe duplicate response, `422`, `429`. |
+| `POST /auth/email/verify` | Public | `{token}` → `200 {status:"verified",welcomeEmail:"accepted"\|"unavailable"\|"failed"}`. Consume an unexpired single-use token and mark the address verified atomically. | `400`, `403`, `429`. |
+| `POST /auth/email/resend` | Public | `{email}` → generic `200 {status:"accepted"}` for existing, missing, or ineligible accounts. | `403`, `422`, `429`. |
+| `POST /auth/password/forgot` | Public | `{email}` → generic `200 {status:"accepted"}` for existing or missing accounts. | `403`, `422`, `429`. |
+| `POST /auth/password/reset` | Public | `{token,newPassword}` → `200 {status:"password_changed",notificationStatus}`. Consume the single-use token and revoke all sessions atomically. | `400`, `403`, `422`, `429`. |
 | `POST /auth/login` | Public | `{email,password}` → `200 SessionView` and access, refresh, and CSRF cookies. | `401 invalid_credentials`, `429`. |
 | `POST /auth/refresh` | Refresh | Empty body → `200 SessionView` and new access/refresh cookies, atomic rotation within the existing fixed expiry window. | `401` for expired/replayed refresh, `403`, `429`. |
 | `POST /auth/logout` | Owner or Refresh | Empty body → `204`, revoke current session and clear cookies. May return `204` when already signed out, with exact Origin still checked. | `403`, `503`. |
 | `POST /auth/reauthenticate` | Owner | `{password}` → `200 {recentUntil}`. | `401`, `403`, `429`. |
+| `POST /auth/password/change` | Recent owner | `{newPassword}` → `200 {status:"password_changed",notificationStatus}`. Revoke active sessions after a successful change. | `401`, `403`, `422`, `429`. |
 | `GET /users/me` | Owner | No body → `200 Profile`. | `401`. |
-| `PATCH /users/me` | Owner | `{displayName?,locale?}` with at least one field → `200 Profile`. | `401`, `403`, `422`. |
+| `PATCH /users/me` | Owner | `{displayName?,locale?,securityAlertsEnabled?}` with at least one field → `200 Profile`. The email-alert preference is effective only for a verified address and configured delivery. | `401`, `403`, `422`. |
 | `DELETE /users/me` | Recent | No body → `202 {status:"deleting"}`. Mark the account and revoke its sessions immediately. The deletion timestamp flags the planned purge worker. | `401`, `403`, `503`. |
+| `GET /system/integrations` | Owner | No body → email and Gemini `status` (`configured` or `unavailable`) and `verification:"not_tested"`. Configuration presence is not a live health or delivery check. | `401`. |
 
-The login identifier is limited to the `example.com`, `example.org`, and `example.net` domains. The API preserves local-part case, normalizes the domain, and performs syntax validation without contacting an email server. Account email changes, email verification, password recovery, and public registration require separate design. Auth write bodies are limited to 8 KiB. A refresh replay revokes the affected session, and a `429` response includes `Retry-After`. Session listing and arbitrary session revocation are outside the owner HTTP contract. The reusable service scopes revocation by owner for future endpoints.
+The API preserves local-part case, normalizes the domain, and performs email syntax validation without contacting an email server. Registration does not prove mailbox ownership; login is gated on successful verification only when live email is configured. Verification and reset capabilities are random, purpose-bound, digest-only, short-lived, single-use, rate-limited, and consumed with the corresponding account update. Recovery and resend results avoid account enumeration. Auth write bodies are limited to 8 KiB. A refresh replay revokes the affected session, and a `429` response includes `Retry-After`. Session listing and arbitrary session revocation are outside the owner HTTP contract.
 
 ## Analysis and beneficiary risk
 
 | Method and path | Access | Request → success | Key errors |
 | --- | --- | --- | --- |
 | `POST /analysis/messages` | Owner | `{source:"sms"\|"whatsapp"\|"email", text, languageHint?:"auto"\|"en"\|"te"\|"hi"}` → `201 Incident` with analysis. Text limit 8,000 characters and ingress byte cap. | `413`, `422`, `429`. |
+| `GET /analysis/messages/availability` | Owner | No body → local text-model availability and limitation status. | `401`, `503`. |
 | `POST /analysis/audio` | Owner, optional | `multipart(file, consent=true, languageHint?)` → `202 Incident` queued. Audio ≤10 MiB and ≤60 seconds. | `413`, `415`, `422`, `429`, `503 feature_unavailable` or `queue_unavailable`. |
-| `POST /analysis/video` | Owner, optional | `multipart(file, consent=true, languageHint?)` → `202 Incident` queued. Video ≤25 MiB, ≤60 seconds and ≤720p. | Same as audio. |
+| `GET /analysis/audio/availability` | Owner | No body → audio, transcription and synthetic-voice capability states. | `401`, `503`. |
 
 ### Phase 5 financial routes
 
@@ -79,7 +86,7 @@ The login identifier is limited to the `example.com`, `example.org`, and `exampl
 
 Beneficiary responses expose a masked reference, simulator method, version, destination version, and a real eligible-completion count. Allowed methods are `simulated_transfer`, `simulated_upi` and `simulated_qr`. Purpose is one of `invoice`, `household`, `education`, `medical`, `refund` or `other`. A linked source must be an owned, retained Phase 4 message and result. Its original eligibility cutoff carries forward. Assessment findings include status, severity, reason, scoped evidence and rule version. Coverage and provisional disposition reflect missing checks. All write inputs reject unknown fields. Private responses use `Cache-Control: no-store`.
 
-Poll incident detail for media completion. Classify unsupported languages, ambiguous amounts or unavailable media as explicit evidence gaps. Credential signals may appear in the assessment while the transaction create is prohibited by policy. Keep media endpoints disabled until security and capability gates pass.
+Poll incident detail for audio completion. Classify unsupported languages, ambiguous amounts or unavailable media as explicit evidence gaps. Credential signals may appear in the assessment while the transaction create is prohibited by policy. No video endpoint is currently exposed; retain the design proposal only as a future contract and keep video disabled until security and capability gates pass.
 
 ## Contacts and verification
 
@@ -106,12 +113,17 @@ Public GET of the generic review page serves static UI and makes no state change
 | `GET /simulated-transactions` | Owner | `state?,beneficiaryId?,fromDate?,toDate?,limit?,cursor?` → `200 Page<Simulation>`. The UTC date bounds are inclusive start and exclusive end. | `400`, `401`, `404`, `422`. |
 | `GET /simulated-transactions/{id}` | Owner | No body → `200 Simulation`. | `404`. |
 | `POST /simulated-transactions/{id}/review` | Recent | `{decision:"cancel",expectedVersion}` → `200 Simulation` from `paused` or `ready_for_review`. Phase 5 only accepts cancellation. | `403`, `404`, `409 state_conflict`, `422`, `429`. |
-| `GET /incidents` | Owner | `kind?,status?,limit?,cursor?` → `200 Page<Incident>`. | `400`, `401`. |
+| `GET /incidents` | Owner | `kind?,status?,q?,fromDate?,toDate?,limit?,cursor?` → `200 Page<Incident>`. `q` searches the bounded stored preview. Date bounds use UTC calendar days, inclusive start and exclusive end. | `400`, `401`, `422`, `429`. |
 | `GET /incidents/{id}` | Owner | No body → `200 Incident` with sanitized detail and bounded timeline. | `404`. |
-| `GET /incidents/{id}/report` | Owner, optional | No body → `200 {incident:Incident, methodology, limitations:string[]}`. HTML rendering uses safe text components. | `404`, `503 feature_unavailable`. |
-| `GET /dashboard` | Owner | `from?,to?` within a 90-day span, defaults to trailing 30 days → `200 Dashboard`. | `400`, `401`, `429`. |
+| `GET /incidents/{id}/analysis` | Owner | No body → `200 Analysis` for the latest saved result. | `404`. |
+| `GET /dashboard` | Owner | No query parameters → `200 Dashboard` with active beneficiaries, unexpired records, payment states, recent activity and a 14-day UTC analysis timeline. | `401`, `429`, `503`. |
+| `POST /ai/explanations` | Owner write | `{incidentId?,consent,question?,language?}` → general guidance or an explanation of the owner's saved analysis. `language` accepts `en`, `hi` or `te` for a Gemini request. Modes are `local_only`, `gemini`, `rule_fallback`, and `provider_unavailable`. Responses carry `financialAuthority:"none"` and `paymentSimulationOnly:true`. | `401`, `404`, `422`, `429`. |
 
 Dashboard periods are `[from,to)` on record creation, within the trailing 90 days and with current status as of read time. `totalAnalyzed` is the number of incidents in range with a completed analysis. Risk counts use the latest result per such incident, including `unassessed` for a null band. Verification counts exclude enrollment. Paused summaries use effective state. Aggregation uses retained, owner-scoped records and preserves seed labeling.
+
+The JSON report download is generated in the browser from the actual owner-scoped saved incident response; there is no separate report-generation API or HTML report endpoint. It contains structured findings, not the original submitted message or audio.
+
+The explanation route requires an explicit per-request consent value and an owner-scoped saved incident ID. It sends minimized structured findings, coverage, limitations and a redacted optional question to Gemini; raw message text, transcripts, audio, payment amounts, recipient details and arbitrary account data are excluded. The response is untrusted advisory output and cannot change financial policy or simulation state. If Gemini is disabled or fails, a separately labeled local rule-based explanation is returned. The current explanation is English; Hindi/Telugu generation has not been evaluated. Provider configuration and exact setup steps are documented in [EMAIL_AI_SETUP.md](EMAIL_AI_SETUP.md).
 
 Phase 5 history uses owner-and-filter-bound cursors, 20 items by default and a maximum of 50. Finance uses a shared database-backed limit of 20 writes and 60 reads per owner per default 60-second window, independent of message and auth limits. Replays of a committed request use the read budget. A Phase 5 request key is 16–128 ASCII letters, digits, underscores or hyphens. A review response can show `paused` immediately when its assessment expires. Payment values, state and gate are server-owned.
 

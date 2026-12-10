@@ -6,6 +6,7 @@ from fastapi import Depends, Request
 from app.core.errors import ApiError
 from app.security.tokens import ACCESS_COOKIE, CSRF_COOKIE
 from app.services.auth import AuthService, Identity
+from app.services.gemini import GeminiExplanationService
 
 
 def correlation(request: Request) -> str:
@@ -40,6 +41,21 @@ async def auth_service(request: Request) -> AuthService:
 
 
 Service = Annotated[AuthService, Depends(auth_service)]
+
+
+async def explanation_service(request: Request) -> GeminiExplanationService:
+    service = request.app.state.gemini_service
+    if service is None:
+        raise ApiError(
+            503,
+            "analysis_unavailable",
+            "Analysis explanations are unavailable.",
+            correlation=correlation(request),
+        )
+    return service
+
+
+Explanation = Annotated[GeminiExplanationService, Depends(explanation_service)]
 
 
 async def authenticated(request: Request, service: Service) -> Identity:

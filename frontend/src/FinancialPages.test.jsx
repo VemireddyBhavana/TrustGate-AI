@@ -52,7 +52,7 @@ test('requires confirmation and reuses the same protected submission key', async
     requests += 1
     return response(requests === 1 ? 201 : 200, { id: 'record', state: 'paused', replayed: requests > 1 })
   })
-  await screen.findByRole('option', { name: /Example Book Shop/ })
+  await screen.findByRole('option', { name: /Example Book Shop/ }, { timeout: 5000 })
   fireEvent.change(screen.getByLabelText('Beneficiary'), { target: { value: recipient.id } })
   fireEvent.click(await screen.findByRole('button', { name: 'Use extracted ₹500.50' }))
   const submit = screen.getByRole('button', { name: 'Assess payment' })

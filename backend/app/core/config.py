@@ -1,7 +1,9 @@
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
+from email_validator import validate_email
 from pydantic import Field, FilePath, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
@@ -44,6 +46,15 @@ class Settings(BaseSettings):
     enable_deepfake_audio: bool = False
     enable_deepfake_video: bool = False
     enable_live_email: bool = False
+    resend_api_key: SecretStr | None = None
+    resend_from_address: str | None = Field(default=None, max_length=254)
+    resend_from_name: str = Field(default="TrustGate AI", min_length=1, max_length=80)
+    public_app_url: str = "http://127.0.0.1:5173"
+    enable_gemini: bool = False
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=3, max_length=80)
+    gemini_timeout_seconds: int = Field(default=12, ge=3, le=30)
+    gemini_request_limit: int = Field(default=5, ge=1, le=30)
     payment_mode: Literal["simulation"] = "simulation"
     scam_model_path: Path = BACKEND_DIR.parent / ".local" / "scam-model" / "model.json"
     scam_scan_limit: int = Field(default=20, ge=1, le=60)
@@ -74,6 +85,39 @@ class Settings(BaseSettings):
     auth_reauth_limit: int = Field(default=5, ge=1, le=50)
     auth_refresh_limit: int = Field(default=10, ge=1, le=100)
     auth_ip_limit: int = Field(default=20, ge=1, le=100)
+    auth_email_limit: int = Field(default=3, ge=1, le=20)
+
+    @field_validator("resend_from_address")
+    @classmethod
+    def validate_resend_sender(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_email(value.strip(), check_deliverability=False).normalized
+
+    @field_validator("public_app_url")
+    @classmethod
+    def validate_public_app_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        local = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (
+            parsed.scheme not in ({"http", "https"} if local else {"https"})
+            or not parsed.hostname
+            or (local and parsed.port is None)
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("Use a loopback URL or an HTTPS application origin.")
+        return value.rstrip("/")
+
+    @field_validator("gemini_model")
+    @classmethod
+    def validate_gemini_model(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{1,79}", value):
+            raise ValueError("Use a valid Gemini model identifier.")
+        return value
 
     @field_validator("mongodb_uri")
     @classmethod

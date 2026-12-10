@@ -1,5 +1,7 @@
 # Threat model
 
+The assistant treats user text, stored evidence and provider output as untrusted. The browser sends the question to the first-party API, which maps known topics to a finite set before an external request. Reports render saved text as React text and fetch details through an owner-authenticated read endpoint. Printable exports omit evidence excerpts and transcripts to reduce inadvertent disclosure.
+
 ## Phase 5 financial threats
 
 An impersonator can ask an owner to substitute a destination, change the amount, or repeat a payment. Owner-scoped records, exact paise, explicit confirmation, current destination versions, short validity and scoped replay keys reduce accidental reuse and substitution. A persisted ham prediction carries no authorization. Partial wording, unavailable history, and unstructured recipient claims limit what the app can infer. An attacker with write access to both the snapshot and its hash could replace both, so database privileges, state predicates, access controls and minimal audit records remain security boundaries. The simulator always needs the owner to confirm real-world requests independently.

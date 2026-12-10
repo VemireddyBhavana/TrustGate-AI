@@ -27,6 +27,8 @@ def live(monkeypatch):
         pytest.skip("Local MongoDB integration requires explicit opt-in.")
     config = Settings(
         app_env="test",
+        enable_live_email=False,
+        enable_gemini=False,
         auth_enabled=True,
         auth_jwt_secret=token_urlsafe(48),
         auth_digest_secret=token_urlsafe(48),
@@ -88,9 +90,41 @@ def setup_account(client, email="Demo@example.com"):
     return response
 
 
+class CapturingEmail:
+    configured = True
+
+    def __init__(self):
+        self.verification_tokens = []
+        self.reset_tokens = []
+        self.security_events = []
+        self.financial_alerts = []
+
+    async def send_verification(self, email, display_name, token, key, correlation):
+        self.verification_tokens.append(token)
+        return "accepted"
+
+    async def send_welcome(self, email, display_name, key, correlation):
+        return "accepted"
+
+    async def send_password_reset(self, email, display_name, token, key, correlation):
+        self.reset_tokens.append(token)
+        return "accepted"
+
+    async def send_security_notice(self, email, display_name, event, key, correlation):
+        self.security_events.append(event)
+        return "accepted"
+
+    async def send_financial_alert(self, email, display_name, assessment_id, key, correlation):
+        self.financial_alerts.append((email, display_name, assessment_id, key))
+        return "accepted"
+
+
 def test_registration_storage_validation_and_indexes(live):
     client, service, _ = live
-    assert register(client, "Demo@EXAMPLE.COM").json() == {"status": "registered"}
+    assert register(client, "Demo@EXAMPLE.COM").json() == {
+        "status": "registered",
+        "verificationEmail": "unavailable",
+    }
     assert register(client, "Demo@example.com").status_code == 409
     for overrides in (
         {"email": "invalid"},
@@ -124,6 +158,150 @@ def test_registration_storage_validation_and_indexes(live):
             await service.store.users.insert_one({"email_normalized": "bad@example.com"})
 
     client.portal.call(verify)
+
+
+def test_email_verification_password_recovery_and_revocation(live):
+    client, service, _ = live
+    service.settings.auth_login_limit = 20
+    email = CapturingEmail()
+    service.email = email
+    assert register(client, "verified@example.com").status_code == 201
+    blocked = login(client, "verified@example.com")
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "email_verification_required"
+
+    accepted = client.post(
+        f"{ROOT}/auth/email/resend",
+        headers=anonymous(client),
+        json={"email": "verified@example.com"},
+    )
+    unknown = client.post(
+        f"{ROOT}/auth/email/resend",
+        headers=anonymous(client),
+        json={"email": "unknown@example.com"},
+    )
+    assert accepted.json() == unknown.json() == {"status": "accepted"}
+    token = email.verification_tokens[-1]
+    verified = client.post(
+        f"{ROOT}/auth/email/verify", headers=anonymous(client), json={"token": token}
+    )
+    assert verified.status_code == 200 and verified.json()["welcomeEmail"] == "accepted"
+    assert (
+        client.post(
+            f"{ROOT}/auth/email/verify", headers=anonymous(client), json={"token": token}
+        ).status_code
+        == 404
+    )
+
+    assert login(client, "verified@example.com").status_code == 200
+    assert (
+        client.post(
+            f"{ROOT}/auth/reauthenticate",
+            headers=write(client),
+            json={"password": PASS},
+        ).status_code
+        == 200
+    )
+    changed = "synthetic changed password phrase"
+    response = client.post(
+        f"{ROOT}/auth/password/change",
+        headers=write(client),
+        json={"newPassword": changed},
+    )
+    assert response.status_code == 200 and response.json()["notificationStatus"] == "accepted"
+    user = client.portal.call(
+        service.store.users.find_one, {"email_normalized": "verified@example.com"}
+    )
+    assert (
+        client.portal.call(
+            service.store.sessions.count_documents,
+            {"owner_id": user["_id"], "revoked_at": {"$exists": False}},
+        )
+        == 0
+    )
+    assert login(client, "verified@example.com", PASS).status_code == 401
+    assert login(client, "verified@example.com", changed).status_code == 200
+
+    known = client.post(
+        f"{ROOT}/auth/password/forgot",
+        headers=anonymous(client),
+        json={"email": "verified@example.com"},
+    )
+    missing = client.post(
+        f"{ROOT}/auth/password/forgot",
+        headers=anonymous(client),
+        json={"email": "unknown@example.com"},
+    )
+    assert known.json() == missing.json() == {"status": "accepted"}
+    reset_token = email.reset_tokens[-1]
+    replacement = "synthetic recovered password phrase"
+    reset = client.post(
+        f"{ROOT}/auth/password/reset",
+        headers=anonymous(client),
+        json={"token": reset_token, "newPassword": replacement},
+    )
+    assert reset.status_code == 200 and reset.json()["notificationStatus"] == "accepted"
+    assert (
+        client.post(
+            f"{ROOT}/auth/password/reset",
+            headers=anonymous(client),
+            json={"token": reset_token, "newPassword": replacement},
+        ).status_code
+        == 404
+    )
+    assert login(client, "verified@example.com", changed).status_code == 401
+    user = client.portal.call(
+        service.store.users.find_one, {"email_normalized": "verified@example.com"}
+    )
+    assert (
+        client.portal.call(
+            service.store.sessions.count_documents,
+            {"owner_id": user["_id"], "revoked_at": {"$exists": False}},
+        )
+        == 0
+    )
+    assert login(client, "verified@example.com", replacement).status_code == 200
+
+
+def test_ai_explanations_keep_declined_consent_local_and_are_owner_scoped(live):
+    client, _service, _ = live
+    setup_account(client, "owner@example.com")
+    message = client.post(
+        f"{ROOT}/analysis/messages",
+        headers=write(client),
+        json={
+            "source": "sms",
+            "text": (
+                "Emergency: send money now and do not tell anyone. "
+                "Contact me at private@example.com."
+            ),
+        },
+    )
+    assert message.status_code == 201, message.text
+    incident_id = message.json()["id"]
+    body = {"incidentId": incident_id, "consent": False}
+    denied = client.post(f"{ROOT}/ai/explanations", headers=write(client), json=body)
+    assert denied.status_code == 200
+    assert denied.json()["mode"] == "local_only"
+
+    local = client.post(
+        f"{ROOT}/ai/explanations",
+        headers=write(client),
+        json={**body, "consent": True},
+    )
+    assert local.status_code == 200, local.text
+    assert local.json()["mode"] == "rule_fallback"
+    assert local.json()["financialAuthority"] == "none"
+    assert "private@example.com" not in local.text
+
+    assert register(client, "other@example.com").status_code == 201
+    assert login(client, "other@example.com").status_code == 200
+    cross_owner = client.post(
+        f"{ROOT}/ai/explanations",
+        headers=write(client),
+        json={**body, "consent": True},
+    )
+    assert cross_owner.status_code == 404
 
 
 def test_concurrent_registration_and_transactional_rollback(live):

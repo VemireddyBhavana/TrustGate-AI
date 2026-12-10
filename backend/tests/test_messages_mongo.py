@@ -28,6 +28,8 @@ def message_app():
         pytest.skip("Local MongoDB integration requires explicit opt-in.")
     config = Settings(
         app_env="test",
+        enable_live_email=False,
+        enable_gemini=False,
         auth_enabled=True,
         auth_jwt_secret=token_urlsafe(48),
         auth_digest_secret=token_urlsafe(48),

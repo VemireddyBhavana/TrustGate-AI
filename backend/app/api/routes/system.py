@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Request, Response, status
 
+from app.api.dependencies import Owner, Service
+
 router = APIRouter(tags=["system"])
 
 
@@ -17,3 +19,18 @@ async def readiness(request: Request, response: Response) -> dict[str, str]:
         return {"status": "ready", "database": "available"}
     response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return {"status": "unavailable", "database": "unavailable"}
+
+
+@router.get("/system/integrations")
+async def integrations(_owner: Owner, service: Service, request: Request) -> dict:
+    gemini = request.app.state.gemini_service
+    return {
+        "email": {
+            "status": "configured" if service.email.configured else "unavailable",
+            "verification": "not_tested",
+        },
+        "gemini": {
+            "status": "configured" if gemini and gemini.configured else "unavailable",
+            "verification": "not_tested",
+        },
+    }

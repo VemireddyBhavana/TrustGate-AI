@@ -16,6 +16,7 @@ class AuthRequestLimits:
             f"{prefix}/simulated-transactions/",
         )
         self.collections = {
+            f"{prefix}/dashboard",
             f"{prefix}/incidents",
             f"{prefix}/beneficiaries",
             f"{prefix}/simulated-transactions",
