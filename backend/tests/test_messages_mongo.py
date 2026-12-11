@@ -46,6 +46,9 @@ def message_app():
             async def cleanup():
                 for name in (
                     *MESSAGE_VALIDATORS,
+                    "video_uploads",
+                    "video_jobs",
+                    "video_worker_jobs",
                     *VALIDATORS,
                     "contacts",
                     "verification_requests",

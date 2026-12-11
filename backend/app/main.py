@@ -19,6 +19,7 @@ from app.api.routes import (
     risk,
     system,
     verification,
+    video,
 )
 from app.core.config import Settings, load_settings
 from app.core.errors import ApiError, safe_error
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
         app.state.audio_analyzer = None
         app.state.gemini_service = None
         app.state.audio_slots = Semaphore(1)
+        app.state.video_slots = Semaphore(1)
         if config.mongodb_uri is not None:
             try:
                 app.state.database = Database(config)
@@ -147,4 +149,5 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
     app.include_router(explanations.router, prefix=prefix)
     app.include_router(risk.router, prefix=prefix)
     app.include_router(verification.router, prefix=prefix)
+    app.include_router(video.router, prefix=prefix)
     return app

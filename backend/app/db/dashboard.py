@@ -4,10 +4,11 @@ from datetime import timedelta
 from app.db.risk import COLLECTION
 from app.security.tokens import now_utc
 
-ANALYSIS_KINDS = ("message", "audio", "financial")
+ANALYSIS_KINDS = ("message", "audio", "video", "financial")
 ACTIVITY_CODES = (
     "message_analyzed",
     "audio_analyzed",
+    "video_analyzed",
     "financial_assessment_completed",
     "beneficiary_created",
     "beneficiary_updated",
@@ -47,9 +48,22 @@ async def dashboard_snapshot(store, identity):
     owner = identity.user["_id"]
     financial = {"$eq": ["$kind", "financial"]}
     audio = {"$eq": ["$kind", "audio"]}
+    video = {"$eq": ["$kind", "video"]}
     signal_array = {
         "$ifNull": [
-            {"$cond": [audio, "$evidence.result.textAnalysis.signals", "$evidence.result.signals"]},
+            {
+                "$cond": [
+                    audio,
+                    "$evidence.result.textAnalysis.signals",
+                    {
+                        "$cond": [
+                            video,
+                            "$evidence.result.audio.analysis.textAnalysis.signals",
+                            "$evidence.result.signals",
+                        ]
+                    },
+                ]
+            },
             [],
         ]
     }
@@ -102,6 +116,7 @@ async def dashboard_snapshot(store, identity):
                                     "_id": 0,
                                     "result.signals": 1,
                                     "result.textAnalysis.signals": 1,
+                                    "result.audio.analysis.textAnalysis.signals": 1,
                                     "result.findings": 1,
                                 }
                             },
@@ -315,6 +330,7 @@ async def dashboard_snapshot(store, identity):
             "totalAnalyses": sum(by_kind.values()),
             "messages": by_kind["message"],
             "audio": by_kind["audio"],
+            "video": by_kind["video"],
             "financial": by_kind["financial"],
             "suspiciousIncidents": sum(item["suspicious"] for item in data.get("counts", [])),
             "beneficiaries": beneficiaries,

@@ -60,3 +60,7 @@ Generate paths without client filenames and enforce staging containment. Keep in
 ## Security release criteria
 
 Pass applicable mandatory cases in the [test plan](TEST_PLAN.md) in an authorized environment and record actual evidence, including safe failure modes. Treat any unresolved bypass of ownership, expiry, snapshot binding, rate limits essential to safety, state integrity, or privacy as a release blocker. Keep optional media and live delivery disabled where their controls cannot be demonstrated. Use the OWASP verification standard as a reference for checks, without claiming certification. [OWASP ASVS](https://owasp.org/projects/asvs/)
+
+## Phase 10 media boundary
+
+The current video route has bounded multipart bytes, duration and frame samples, per-owner throttling, a transactional ten-job queue cap, job status/leases, a separate worker process, a worker-only MongoDB role, a local singleton lock, temporary-file cleanup, fixed argument arrays and `shell=False`. The configured job deadline bounds normal subprocess calls but does not forcibly stop the whole worker or a stuck OpenCV call. The worker shares the developer's OS identity; no-egress enforcement, process-tree CPU/memory limits, and an independent cleanup service are unverified. `ENABLE_VIDEO_ANALYSIS` remains false by default. Do not enable video until those OS and lifecycle controls pass. No visual deepfake or synthetic-voice inference is enabled; face count and frame quality have no identity or payment authority.

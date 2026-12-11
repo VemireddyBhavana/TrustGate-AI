@@ -58,3 +58,7 @@ Open the account menu and choose **Sign out** when finished. Stop FastAPI and Vi
 ## Current verification limits
 
 Check **System Status** for the capabilities available in your local session. The checkpoint verified physical microphone recording, speech recognition, message and audio report downloads, live email ownership verification, and consented Gemini explanations. Live mailbox password recovery remains unverified. Synthetic-voice detection remains unavailable. [Phase 1–6 verification report](PHASE_1_TO_6_FINAL_REPORT.md) · [Multilingual evaluation](MULTILINGUAL_EVALUATION.md)
+
+## Video analysis (experimental local integration)
+
+The authenticated workspace includes a video scanner when the local service reports it available. The scanner requires explicit consent for an upload. Current limits are a 25 MiB default file cap and up to 60 seconds. Review the saved result in incident history. Frame counts and quality are coverage details, not identity verification or proof of a deepfake. The validated visual deepfake and synthetic-voice models are unavailable. Video is disabled by default until its isolated worker security gate is met. Upload only synthetic or consented test media, and do not submit private recordings.

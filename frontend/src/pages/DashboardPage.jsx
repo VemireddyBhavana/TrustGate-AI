@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, AudioLines, CirclePlus, ClipboardList, History, MessageSquareText, ShieldAlert, Sparkles, UsersRound, Wallet } from 'lucide-react'
+import { Activity, ArrowRight, AudioLines, CirclePlus, ClipboardList, History, MessageSquareText, ShieldAlert, Sparkles, UsersRound, Wallet, Video } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
 import { Link } from 'react-router-dom'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -10,12 +10,13 @@ const metrics = [
   ['totalAnalyses', 'Completed analyses', Activity, 'cyan'],
   ['messages', 'Message analyses', MessageSquareText, 'cyan'],
   ['audio', 'Audio analyses', AudioLines, 'emerald'],
+  ['video', 'Video analyses', Video, 'cyan'],
   ['suspiciousIncidents', 'Incidents with warnings', ShieldAlert, 'amber'],
   ['beneficiaries', 'Active beneficiaries', UsersRound, 'cyan'],
   ['simulatedPayments', 'Simulated payments', Wallet, 'emerald'],
   ['pendingReviews', 'Pending simulation reviews', ClipboardList, 'amber'],
 ]
-const kind = { message: 'Message', audio: 'Audio', financial: 'Financial' }
+const kind = { message: 'Message', audio: 'Audio', video: 'Video', financial: 'Financial' }
 const state = { paused: 'Paused', ready_for_review: 'Ready for review', cancelled: 'Cancelled', completed: 'Completed' }
 const events = {
   message_analyzed: 'Message analyzed', audio_analyzed: 'Recording analyzed', financial_assessment_completed: 'Financial assessment saved',
@@ -51,7 +52,7 @@ function Breakdown({ title, rows, empty, pie = false }) {
 
 function Timeline({ days }) {
   const reduced = useReducedMotion()
-  const hasActivity = days.some(day => day.audio || day.message || day.financial)
+  const hasActivity = days.some(day => day.audio || day.message || day.video || day.financial)
   return <section className="account-panel chart-card timeline-card">
     <header><h2>Analysis activity</h2><p className="account-help">Last 14 days · UTC</p></header>
     {hasActivity ? <>
@@ -67,7 +68,7 @@ function Timeline({ days }) {
         </ResponsiveContainer>
       </div>
       <ul className="chart-legend">{Object.entries(kind).map(([key, label], index) => <li key={key}><span className="legend-dot" style={{ background: colors[index] }} />{label}</li>)}</ul>
-      <details className="chart-values"><summary>View daily counts</summary><ul>{days.map(day => <li key={day.day}>{day.day} · {day.message} messages · {day.audio} audio · {day.financial} financial</li>)}</ul></details>
+      <details className="chart-values"><summary>View daily counts</summary><ul>{days.map(day => <li key={day.day}>{day.day} &middot; {day.message} messages &middot; {day.audio} audio &middot; {day.video} video &middot; {day.financial} financial</li>)}</ul></details>
     </> : <EmptyState icon={Activity} title="No analysis activity yet"><p>Activity appears here after a completed scan or assessment.</p></EmptyState>}
   </section>
 }
@@ -99,6 +100,7 @@ export default function DashboardPage() {
   const types = data ? [
     { label: 'Messages', count: data.summary.messages },
     { label: 'Audio', count: data.summary.audio },
+    { label: 'Video', count: data.summary.video },
   ].filter(item => item.count) : []
 
   return <>
@@ -106,6 +108,7 @@ export default function DashboardPage() {
     <div className="shortcut-grid">
       <Shortcut to="/scan" title="Scan a message" icon={MessageSquareText} accent="cyan">Check wording and links</Shortcut>
       <Shortcut to="/audio" title="Analyze audio" icon={AudioLines} accent="emerald">Review a WAV recording</Shortcut>
+      <Shortcut to="/video" title="Analyze video" icon={Video} accent="cyan">Review a consented recording</Shortcut>
       <Shortcut to="/financial" title="Assess a payment" icon={CirclePlus} accent="amber">Review a simulated request</Shortcut>
         <Shortcut to="/risk" title="Combine risk evidence" icon={ShieldAlert} accent="amber">Review saved findings together</Shortcut>
       <Shortcut to="/ai-assistant" title="Explain findings" icon={Sparkles} accent="cyan">Ask about saved analyses</Shortcut>
@@ -135,7 +138,7 @@ export default function DashboardPage() {
       {data.risk && <CombinedRisk data={data.risk} />}
       <div className="dashboard-grid dashboard-charts">
         <Timeline days={data.timeline} />
-        <Breakdown title="Message and audio mix" rows={types} empty="No message or audio analyses" pie />
+        <Breakdown title="Analysis mix" rows={types} empty="No analyses saved" pie />
         <Breakdown title="Warning categories" rows={data.indicatorCategories.map(item => ({ label: readable(item.key), count: item.count }))} empty="No warning categories recorded" />
         <Breakdown title="Simulated payment states" rows={data.paymentStates.map(item => ({ label: state[item.key], count: item.count }))} empty="No simulated payments" pie />
       </div>

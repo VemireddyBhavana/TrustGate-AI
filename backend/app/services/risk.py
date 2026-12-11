@@ -24,7 +24,7 @@ from app.db.messages import RETENTION_DAYS
 from app.db.risk import payment_binding
 from app.schemas.audio import AudioAnalysisResult
 from app.schemas.messages import TextResult
-from app.schemas.risk import Observation, Provenance, RiskPayment
+from app.schemas.risk import Observation, Provenance, RiskPayment, VideoEvidenceInput
 from app.services.beneficiaries import owner_page
 
 SIMULATION_NOTICE = "Assessment uses saved evidence. All payments are simulated."
@@ -255,6 +255,44 @@ class RiskService:
                 result = AudioAnalysisResult.model_validate(analysis["result"]).model_dump()
                 evidence.observations.extend(audio_evidence(adapter, result))
                 text = result["textAnalysis"]
+            elif adapter.modality == "video":
+                saved = analysis["result"]
+                audio_block = saved.get("audio") or {}
+                audio_result = audio_block.get("analysis") or {}
+                parsed_audio = None
+                try:
+                    if audio_result.get("metadata") and audio_result.get("transcription"):
+                        parsed_audio = AudioAnalysisResult.model_validate(audio_result)
+                except ValidationError:
+                    raise invalid_evidence(rid) from None
+                visual = saved.get("visualAnalysis") or {}
+                faces = saved.get("faceDetection") or {}
+                quality = saved.get("videoQuality") or {}
+                track_status = (
+                    "available"
+                    if audio_block.get("extractionStatus") == "extracted"
+                    else "missing"
+                    if audio_block.get("extractionStatus") == "no_audio_track"
+                    else "unavailable"
+                )
+                vision_status = (
+                    "available"
+                    if (saved.get("frameSampling") or {}).get("extractedCount", 0)
+                    else "unavailable"
+                )
+                video_input = VideoEvidenceInput(
+                    audio=parsed_audio if track_status == "available" else None,
+                    trackStatus=track_status,
+                    visionStatus=vision_status,
+                    facesObserved=faces.get("detectedFaceCount")
+                    if vision_status == "available"
+                    else None,
+                    lowQuality=bool(quality.get("findings")) if quality else None,
+                    syntheticStatus=visual.get("finding", "not_evaluated"),
+                    syntheticModelRevision=(visual.get("model") or {}).get("revision"),
+                )
+                evidence.observations.extend(video_evidence(adapter, video_input))
+                text = None  # Video transcript observations are included once by video_evidence.
             else:
                 text = TextResult.model_validate(analysis["result"]).model_dump()
                 evidence.observations.extend(wording_evidence(adapter, text))
@@ -271,17 +309,19 @@ class RiskService:
                             "The saved wording amount was compared with the simulated amount.",
                         )
                     )
-        for kind in ("message", "audio", "financial"):
+        for kind in ("message", "audio", "financial", "video"):
             if not any(source["kind"] == kind for source in evidence.sources):
-                evidence.observations.append(
-                    Adapter(kind).item(
-                        f"{kind}_evidence",
-                        "coverage",
-                        "missing",
-                        f"No {kind} source was selected.",
+                if kind == "video":
+                    evidence.observations.extend(video_evidence(Adapter("video"), None))
+                else:
+                    evidence.observations.append(
+                        Adapter(kind).item(
+                            f"{kind}_evidence",
+                            "coverage",
+                            "missing",
+                            f"No {kind} source was selected.",
+                        )
                     )
-                )
-        evidence.observations.extend(video_evidence(Adapter("video"), None))
         return evidence
 
     async def create(self, owner, data, request_key, rid):

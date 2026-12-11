@@ -1,14 +1,14 @@
 import { concernLabels, money, readable } from './risk.js'
 
 export const reportTitles = {
-  message: 'Message Analysis', audio: 'Audio Analysis', financial: 'Financial Assessment',
+  message: 'Message Analysis', audio: 'Audio Analysis', video: 'Video Analysis', financial: 'Financial Assessment',
   risk: 'Combined Fraud Risk Assessment', verification: 'Trusted Contact Verification Report',
 }
 
-const prefixes = { message: 'MSG', audio: 'AUD', financial: 'FIN', risk: 'RISK', verification: 'VER' }
+const prefixes = { message: 'MSG', audio: 'AUD', video: 'VID', financial: 'FIN', risk: 'RISK', verification: 'VER' }
 export const modalityNames = {
   message: 'Message analysis', audio: 'Audio analysis', financial: 'Financial assessment',
-  beneficiary: 'Beneficiary assessment', video: 'Video analysis', synthetic_voice: 'Synthetic voice detection',
+  beneficiary: 'Beneficiary assessment', video: 'Video analysis', synthetic_voice: 'Synthetic voice detection', synthetic_video: 'Synthetic video analysis',
 }
 const languages = { en: 'English', hi: 'Hindi (हिन्दी)', te: 'Telugu (తెలుగు)', mixed: 'Mixed languages' }
 const categories = [
@@ -51,6 +51,9 @@ const wording = {
   transcript_source: ['Transcript limitations', 'Speech recognition can mishear names, wording and amounts.'],
   transcription: ['Speech transcription', 'Speech transcription completed. Names, wording and amounts can still be misheard.'],
   synthetic_voice: ['Synthetic voice detection', 'No validated synthetic-voice detection model is currently available.'],
+  synthetic_video: ['Synthetic video analysis', 'No validated synthetic-video model result is available.'],
+  video_faces: ['Face detections', 'Face detections describe sampled frames and do not establish identity.'],
+  video_quality: ['Video quality', 'A sampled quality limitation can affect review; it is not evidence of manipulation.'],
   video_evidence: ['Video analysis', 'Video analysis is not currently available.'],
   mostly_quiet: ['Quiet recording', 'Much of the recording is quiet.'],
   silent_or_very_quiet: ['Very quiet recording', 'The recording is silent or very quiet.'],
@@ -403,10 +406,11 @@ export function combinedPresentation(record, financial) {
 export function incidentPresentation(incident) {
   const { kind, latestAnalysis: result } = incident
   const refId = kind === 'financial' ? result.id : incident.id
-  const text = kind === 'audio' ? result.textAnalysis : result
+  const videoAudio = kind === 'video' ? result.audio?.analysis : null
+  const text = kind === 'audio' ? result.textAnalysis : kind === 'video' ? videoAudio?.textAnalysis : result
   const findings = kind === 'financial' ? result.findings : text?.signals
   const model = kind === 'financial' ? result.messageModel : text?.modelEvidence
-  const source = `${modalityNames[kind]} · S1`
+  const source = `${modalityNames[kind]} ? S1`
   const items = (findings ?? []).map(item => normalize({ ...item, status: item.status || 'detected' }, kind, source))
   const existingCodes = new Set(items.map(item => item.code))
   for (const check of kind === 'financial' ? [] : text?.checks ?? []) {
@@ -424,15 +428,48 @@ export function incidentPresentation(incident) {
     items.push(normalize({ code: 'synthetic_voice', category: 'model', ...result.syntheticVoice }, kind, source))
     for (const code of result.qualityFindings ?? []) items.push(normalize({ code, category: 'quality', status: 'detected' }, kind, source))
   }
+  if (kind === 'video') {
+    const frameCount = result.frameSampling?.extractedCount ?? 0
+    const faceCount = result.faceDetection?.detectedFaceCount ?? 0
+    const visual = result.visualAnalysis ?? {}
+    const transcription = videoAudio?.transcription
+    items.push(normalize({
+      code: 'video_faces', category: 'coverage', status: frameCount ? (faceCount ? 'detected' : 'not_detected') : 'unavailable',
+      description: 'Face detections in sampled frames do not verify a person or prove that the video is genuine.',
+    }, 'video', source))
+    items.push(normalize({
+      code: 'synthetic_video', category: 'model', status: visual.finding || 'not_evaluated',
+      description: visual.message || 'No validated visual deepfake model is available.', version: visual.model?.revision,
+    }, 'video', source))
+    if (result.videoQuality?.findings?.length) items.push(normalize({
+      code: 'video_quality', category: 'coverage', status: 'detected',
+      description: result.videoQuality.findings.join(' '),
+    }, 'video', source))
+    items.push(normalize({
+      code: 'transcription', category: 'coverage', status: transcription?.status || 'not_evaluated',
+      description: transcription?.reason || 'Video audio transcription was not available.',
+      version: transcription?.modelRevision,
+    }, 'video', source))
+    items.push(normalize({ code: 'synthetic_voice', category: 'model', status: 'not_evaluated' }, 'video', source))
+  }
   const groups = findingGroups(items)
   const credential = result.credentialRestricted || text?.credentialDisclosure
   const review = dispositions[result.provisionalStatus] || 'No simulated request linked'
   const recording = kind === 'audio'
+  const video = kind === 'video'
   const caption = credential ? 'The saved assessment detected wording that asks for private credentials.'
     : kind === 'financial' ? 'The financial assessment used the saved simulated amount, beneficiary and eligible history.'
       : groups.length ? 'The saved checks recorded the indicators listed in this report.'
-        : 'No warning indicator is listed in the saved findings. Review the checks and limitations below.'
-  const coverage = [coverageRow(kind, recording ? result.transcription.status : groups.length ? 'detected' : 'analyzed',
+        : 'No warning indicator is listed in the saved findings. Review the reported coverage and limitations below.'
+  const coverage = video ? [
+    coverageRow('video', result.frameSampling?.extractedCount ? 'available' : 'unavailable',
+      'The saved result summarizes sampled frames, metadata and quality checks. It does not retain the uploaded recording.'),
+    coverageRow('synthetic_video', result.visualAnalysis?.finding || 'not_evaluated',
+      result.visualAnalysis?.message || 'No validated visual model was evaluated.'),
+    coverageRow('audio', videoAudio?.transcription?.status || 'not_evaluated',
+      videoAudio?.transcription?.status === 'available' ? wording.transcription[1] : 'No usable video transcript was saved.'),
+    coverageRow('synthetic_voice', 'not_evaluated', wording.synthetic_voice[1]),
+  ] : [coverageRow(kind, recording ? result.transcription.status : groups.length ? 'detected' : 'analyzed',
     recording ? (result.transcription.status === 'available' ? wording.transcription[1] : 'No usable transcript was saved.')
       : 'This report summarizes the stored checks and findings.')]
   if (recording) coverage.push(coverageRow('synthetic_voice', result.syntheticVoice.status, wording.synthetic_voice[1]))
@@ -451,7 +488,8 @@ export function incidentPresentation(incident) {
     verification: 'Recommended', amount: result.payment ? money(result.payment.amountMinor) : null,
     coverage, groups,
     models: items.filter(item => item.code === 'sms_classifier'),
-    recommendations: (result.recommendations ?? text?.recommendations ?? []).map(item => typeof item === 'string' ? item : item.text),
+    recommendations: (result.recommendedSafetyActions ?? result.recommendations ?? text?.recommendations ?? [])
+      .map(item => typeof item === 'string' ? item : item.text),
     payment: paymentFacts(result.payment && { ...result.payment, validUntil: result.validUntil }, result.resultVersion, review),
     limits: uniqueLimits([
       ...items.filter(item => ['insufficient_history', 'not_evaluated', 'inconclusive', 'unavailable', 'stale'].includes(item.status))
@@ -465,6 +503,12 @@ export function incidentPresentation(incident) {
       ...(incident.source ? [['Input channel', incident.source]] : []),
       ...(recording ? [['Audio duration', `${result.metadata.durationSeconds.toFixed(2)} seconds`],
         ['Sampling rate', `${result.metadata.sampleRate.toLocaleString('en-IN')} Hz`]] : []),
+      ...(video ? [['Video duration', `${result.metadata?.durationSeconds?.toFixed(2) ?? 'Unavailable'} seconds`],
+        ['Video resolution', result.metadata?.resolution || 'Unavailable'],
+        ['Sampled frames', result.frameSampling?.extractedCount ?? 0],
+        ['Face detections', result.faceDetection?.detectedFaceCount ?? 0],
+        ['Visual model status', result.visualAnalysis?.status || 'unavailable'],
+        ['Audio track status', result.audio?.extractionStatus || 'unavailable']] : []),
     ],
     sources: [{
       alias: 'S1', kind, incidentId: incident.id, analysisId: result.id,

@@ -66,11 +66,11 @@ Owner's analysis case with analysis kind, state, and eligibility cutoff. Optiona
 
 | Field | Type and validation |
 | --- | --- |
-| `_id`, `owner_id`, `kind`, `status` | IDs, `message`, `financial`, `audio`, or `video`. Valid statuses are `queued`, `processing`, `completed`, or `failed`. Synchronous scans commit completed records. |
+| `_id`, `owner_id`, `kind`, `status` | IDs, `message`, `financial`, `audio`, or `video`. Saved incidents are completed records. Video remains in separate owner and worker job records until the owner finalizes the ready result. |
 | `source_incident_id?`, `eligibility_cutoff_at`, `created_at`, `updated_at`, `purge_at`, `schema_version` | UTC dates and optional source reference. Cutoff is earliest associated incident time. |
 | `job?`, `failure_code?`, `is_demo_seed` | Optional job with generated blob reference, consent timestamp, byte count, claim/lease, bounded attempts and cleanup deadline. An allowlisted failure code is optional and the boolean seed indicator is required. |
 
-Index `(owner_id, created_at desc, _id desc)`, `(owner_id, kind, status, created_at desc)`, and queue index on `(status, job.lease_until)`. Scheduled cascade cleanup uses the `purge_at` index. Private. Keep structured incident details for 90 days and delete dependent analysis and transaction records in the retention process. Stage raw media for the job only, never past its 24-hour storage deadline.
+Index `(owner_id, created_at desc, _id desc)` and `(owner_id, kind, status, created_at desc)`. The separate `video_worker_jobs` collection has a `(status, created_at)` queue index and a `purge_at` TTL index. Scheduled cascade cleanup uses the incident `purge_at` index. Keep structured incident details for 90 days. Stage raw media under generated names and remove it after a terminal worker outcome; the independent cleanup gate remains open if the worker is stopped.
 
 ## analysis_results
 
@@ -155,3 +155,7 @@ The following abridged conceptual fixture illustrates relationships only. It is 
   "audit_logs": {"_id": {"$oid": "000000000000000000000008"}, "owner_id": {"$oid": "000000000000000000000001"}, "actor_type": "owner", "event_type": "verification_requested", "target_type": "simulated_transaction", "target_id": {"$oid": "000000000000000000000007"}, "outcome": "success", "correlation_id": "DEMO-CORRELATION-1", "event_key": "DEMO-EVENT-1", "to_state": "paused", "created_at": {"$date": "2026-12-09T10:02:00Z"}}
 }
 ```
+
+## Phase 10 video persistence extension
+
+The Phase 10 integration adds `kind=video` to the validated incident variants and uses the existing analysis-result reference. `video_uploads` stores an owner ID, a digest of the idempotency key, a request fingerprint, processing/completed state, optional incident ID, expiry, and 90-day purge time. `video_jobs` is the owner-scoped status view; `video_worker_jobs` contains only worker inputs and sanitized worker results. A separate singleton `video_queue_state` counter is updated in the same transaction as enqueue/claim/expiry and caps waiting jobs at ten. The worker database role can find/update only `video_worker_jobs` and `video_queue_state`. Incident, result, audit event, and reservation completion use the existing MongoDB transaction path. Video uploads are staged under generated temporary names and are not persisted as media records. The OS isolation gate and disabled default remain in force.

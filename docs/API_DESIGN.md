@@ -100,7 +100,7 @@ The API preserves local-part case, normalizes the domain, and performs email syn
 
 Beneficiary responses expose a masked reference, simulator method, version, destination version, and a real eligible-completion count. Allowed methods are `simulated_transfer`, `simulated_upi` and `simulated_qr`. Purpose is one of `invoice`, `household`, `education`, `medical`, `refund` or `other`. A linked source must be an owned, retained Phase 4 message and result. Its original eligibility cutoff carries forward. Assessment findings include status, severity, reason, scoped evidence and rule version. Coverage and provisional disposition reflect missing checks. All write inputs reject unknown fields. Private responses use `Cache-Control: no-store`.
 
-Poll incident detail for audio completion. Classify unsupported languages, ambiguous amounts or unavailable media as explicit evidence gaps. Credential signals may appear in the assessment while the transaction create is prohibited by policy. No video endpoint is currently exposed; retain the design proposal only as a future contract and keep video disabled until security and capability gates pass.
+Poll job status for audio or video completion, then read the owner-scoped saved incident. Classify unsupported languages, ambiguous amounts or unavailable media as explicit evidence gaps. Credential signals may appear in the assessment while transaction creation is prohibited by policy. Video remains disabled by default until its OS isolation, resource and cleanup gates pass.
 
 ## Contacts and verification
 
@@ -161,3 +161,7 @@ Starting limits, subject to measured adjustment. Rate-limit expensive routes bef
 | Media admission | 3 uploads/10 minutes and one active job per owner, with global queue cap of 10 and one active decoder job on pilot host. |
 | Contacts and verification starts | 3 starts/10 minutes per owner and normalized destination, plus one pending per transaction and a maximum of 3 delivery attempts per transaction across explicit requests. |
 | Capability calls and owner reads | 10 capability calls/minute per request and IP with an independent edge limit, 60 owner reads/minute with conservative endpoint limits. |
+
+## Phase 10 video route as implemented
+
+`GET /api/v1/analysis/video/availability` is owner-authenticated. `POST /api/v1/analysis/video` requires a writable owner, same-origin CSRF, one streamed multipart file, `consent=true`, and `Idempotency-Key`. The default upload limit is 25 MiB and maximum duration is 60 seconds. New uploads return `202` with `jobId` and a `Location` status URL; `GET /api/v1/analysis/video/jobs/{id}` polls an owner-scoped status, and `POST /api/v1/analysis/video/jobs/{id}/complete` persists a ready result after a separate owner-authenticated request. Exact completed replay returns `200`; a conflicting fingerprint returns `409`; full queue/worker unavailability returns `503`. The MongoDB queue counter caps waiting jobs at ten. Video remains disabled by default pending OS-level worker isolation and hard resource/cleanup gates; see [Phase 7 integration contract](PHASE_7_INTEGRATION_CONTRACT.md) and [Phase 10 report](PHASE_10_IMPLEMENTATION_REPORT.md).

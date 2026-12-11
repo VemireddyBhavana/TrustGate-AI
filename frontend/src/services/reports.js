@@ -23,7 +23,7 @@ export function createAnalysisReport(incident, generatedAt = new Date()) {
 export function downloadAnalysisReport(incident) {
   const report = createAnalysisReport(incident)
   const safeId = String(incident.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'incident'
-  const kind = ['audio', 'financial'].includes(incident.kind) ? incident.kind : 'message'
+  const kind = ['audio', 'video', 'financial'].includes(incident.kind) ? incident.kind : 'message'
   downloadJson(report, `trustgate-${kind}-report-${safeId}.json`)
 }
 

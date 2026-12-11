@@ -55,6 +55,10 @@ def audio_app(tmp_path):
                 for name in (
                     *FINANCIAL_VALIDATORS,
                     *MESSAGE_VALIDATORS,
+                    "video_uploads",
+                    "video_jobs",
+                    "video_worker_jobs",
+                    "video_queue_state",
                     *VALIDATORS,
                     "contacts",
                     "verification_requests",

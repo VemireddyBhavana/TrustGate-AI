@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import ReportPage from './pages/ReportPage.jsx'
 import VerificationReportPage from './pages/VerificationReportPage.jsx'
-import { combinedPresentation, incidentPresentation } from './services/reportPresentation.js'
+import { combinedPresentation, incidentPresentation, reportTitles } from './services/reportPresentation.js'
 import { protectedRequest } from './services/auth.js'
 import { downloadJson, downloadVerificationReport } from './services/reports.js'
 
@@ -181,4 +181,28 @@ test('renders a verification report from persisted audit events with JSON and pr
   expect(downloadVerificationReport).toHaveBeenCalledWith(detail)
   fireEvent.click(screen.getByRole('button', { name: 'Print / Save as PDF' }))
   await vi.waitFor(() => expect(print).toHaveBeenCalledOnce())
+})
+
+
+test('video report preserves actual coverage and limitations without presenting face detection as identity evidence', () => {
+  const report = incidentPresentation({
+    kind: 'video', id, createdAt, latestAnalysis: {
+      id: assessmentId, resultVersion: 1, rulesetVersion: 'phase7-video-1',
+      metadata: { durationSeconds: 2, resolution: '320x240' },
+      frameSampling: { extractedCount: 4 },
+      faceDetection: { detectedFaceCount: 1 },
+      videoQuality: { findings: ['The sampled frames have low sharpness.'] },
+      visualAnalysis: { status: 'unavailable', finding: 'not_evaluated', message: 'No validated visual model is configured.' },
+      audio: { extractionStatus: 'no_audio_track', analysis: { status: 'no_audio_track' } },
+      recommendedSafetyActions: ['Verify through a known channel.'],
+      limitations: ['No identity verification was performed.'],
+    },
+  })
+  expect(reportTitles.video).toBe('Video Analysis')
+  expect(report.coverage.find(item => item.key === 'video').status).toBe('available')
+  expect(report.coverage.find(item => item.key === 'synthetic_video').status).toBe('not_evaluated')
+  expect(report.coverage.find(item => item.key === 'audio').status).toBe('not_evaluated')
+  expect(report.groups).toHaveLength(0)
+  expect(JSON.stringify(report)).toContain('No identity verification was performed.')
+  expect(report.trace).toContainEqual(['Face detections', 1])
 })

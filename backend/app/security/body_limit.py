@@ -32,6 +32,7 @@ class AuthRequestLimits:
         }
         self.messages = f"{prefix}/analysis/messages"
         self.audio = f"{prefix}/analysis/audio"
+        self.video = f"{prefix}/analysis/video"
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not (
@@ -48,19 +49,13 @@ class AuthRequestLimits:
                 headers["X-Content-Type-Options"] = "nosniff"
             await send(message)
 
-        if scope["method"] == "POST" and scope["path"] == self.audio:
-            # The authenticated audio route streams and caps multipart bytes itself.
+        if scope["method"] == "POST" and scope["path"] in {self.audio, self.video}:
+            # Authenticated audio/video routes stream and cap multipart bytes themselves.
             await self.app(scope, receive, private_response)
             return
         if scope["method"] in {"POST", "PATCH", "DELETE"}:
             path = scope["path"].rstrip("/")
-            limit = (
-                65_536
-                if path == self.webhook
-                else 32_768
-                if path == self.messages
-                else 8192
-            )
+            limit = 65_536 if path == self.webhook else 32_768 if path == self.messages else 8192
             body = bytearray()
             while True:
                 chunk = await receive()

@@ -24,12 +24,16 @@ CA = LOCAL / "ca.pem"
 SERVER_PEM = LOCAL / "server.pem"
 STATE = LOCAL / "bootstrap.json"
 APP_ENV = LOCAL / "client.env"
+VIDEO_WORKER_LOCAL = ROOT / ".local" / "video-worker"
+VIDEO_WORKER_ENV = VIDEO_WORKER_LOCAL / "worker.env"
 HOST = "localhost"
 PORT = int(os.environ.get("TRUSTGATE_MONGO_PORT", "27028"))
 REPLICA = "trustgate-dev"
 DATABASE = os.environ.get("TRUSTGATE_MONGO_DATABASE", "trustgate_ai_dev")
 ADMIN_USER = "trustgate_local_admin"
 APP_USER = "trustgate_local_app"
+VIDEO_WORKER_USER = "trustgate_video_job_worker"
+VIDEO_WORKER_ROLE = "trustgateVideoJobCollectionWorker"
 
 if not 1024 <= PORT <= 65535:
     raise RuntimeError("TRUSTGATE_MONGO_PORT must be an unprivileged TCP port.")
@@ -248,6 +252,9 @@ async def wait_for_primary() -> None:
 
 
 async def provision_users(credentials: dict[str, str]) -> None:
+    if not credentials.get("worker"):
+        credentials["worker"] = secrets.token_urlsafe(32)
+        write_private(STATE, json.dumps(credentials))
     async with open_client(ADMIN_USER, credentials["admin"]) as admin:
         try:
             await admin.admin.command("ping")
@@ -267,12 +274,62 @@ async def provision_users(credentials: dict[str, str]) -> None:
             await db.command(
                 "createUser", APP_USER, pwd=credentials["app"], roles=["readWrite"]
             )
+        privileges = [
+            {
+                "resource": {"db": DATABASE, "collection": "video_worker_jobs"},
+                "actions": ["find", "update"],
+            },
+            {
+                "resource": {"db": DATABASE, "collection": "video_queue_state"},
+                "actions": ["find", "update"],
+            },
+        ]
+        roles = await db.command("rolesInfo", VIDEO_WORKER_ROLE, showPrivileges=True)
+        if roles["roles"]:
+            await db.command("updateRole", VIDEO_WORKER_ROLE, privileges=privileges, roles=[])
+        else:
+            await db.command("createRole", VIDEO_WORKER_ROLE, privileges=privileges, roles=[])
+        worker_users = await db.command("usersInfo", VIDEO_WORKER_USER)
+        if worker_users["users"]:
+            await db.command(
+                "updateUser", VIDEO_WORKER_USER, pwd=credentials["worker"],
+                roles=[{"role": VIDEO_WORKER_ROLE, "db": DATABASE}],
+            )
+        else:
+            await db.command(
+                "createUser", VIDEO_WORKER_USER, pwd=credentials["worker"],
+                roles=[{"role": VIDEO_WORKER_ROLE, "db": DATABASE}],
+            )
     async with open_client(APP_USER, credentials["app"], DATABASE) as app:
         await app[DATABASE].command("listCollections", nameOnly=True)
+    async with open_client(VIDEO_WORKER_USER, credentials["worker"], DATABASE) as worker:
+        await worker[DATABASE]["video_worker_jobs"].find_one({}, projection={"_id": 1})
+        await worker[DATABASE]["video_queue_state"].find_one(
+            {"_id": "global"}, projection={"_id": 1}
+        )
+        for restricted_collection in ("video_jobs", "incidents"):
+            try:
+                await worker[DATABASE][restricted_collection].find_one({}, projection={"_id": 1})
+            except OperationFailure as error:
+                if error.code != 13:
+                    raise
+            else:
+                raise RuntimeError(f"The video worker user can read {restricted_collection}.")
     uri = f"mongodb://{APP_USER}:{credentials['app']}@{HOST}:{PORT}/?authSource={DATABASE}&replicaSet={REPLICA}"
     write_private(
         APP_ENV,
         f'MONGODB_URI="{uri}"\nMONGODB_DATABASE={DATABASE}\nMONGODB_TLS_CA_FILE="{CA.as_posix()}"\n',
+    )
+    worker_uri = (
+        f"mongodb://{VIDEO_WORKER_USER}:{credentials['worker']}@{HOST}:{PORT}/"
+        f"?authSource={DATABASE}&replicaSet={REPLICA}"
+    )
+    private_directory(VIDEO_WORKER_LOCAL)
+    write_private(
+        VIDEO_WORKER_ENV,
+        f'TRUSTGATE_VIDEO_WORKER_MONGODB_URI="{worker_uri}"\n'
+        f"TRUSTGATE_VIDEO_WORKER_MONGODB_DATABASE={DATABASE}\n"
+        f'TRUSTGATE_VIDEO_WORKER_MONGODB_TLS_CA_FILE="{CA.as_posix()}"\n',
     )
 
 
@@ -291,6 +348,7 @@ async def migrate_project_validators(database) -> None:
             MESSAGE_VALIDATORS,
             PHASE4_INCIDENT_VALIDATOR,
             PHASE5_INCIDENT_VALIDATOR,
+            PHASE9_INCIDENT_VALIDATOR,
         )
     finally:
         sys.path.pop(0)
@@ -303,7 +361,11 @@ async def migrate_project_validators(database) -> None:
         ("users", (LEGACY_USER_VALIDATOR,), VALIDATORS["users"]),
         (
             "incidents",
-            (PHASE4_INCIDENT_VALIDATOR, PHASE5_INCIDENT_VALIDATOR),
+            (
+                PHASE4_INCIDENT_VALIDATOR,
+                PHASE5_INCIDENT_VALIDATOR,
+                PHASE9_INCIDENT_VALIDATOR,
+            ),
             MESSAGE_VALIDATORS["incidents"],
         ),
     )
@@ -330,10 +392,15 @@ async def start(mongod: str | None) -> None:
         return
 
     mongod_path = find_mongod(mongod)
-    credentials = read_credentials() if STATE.is_file() else {
-        "admin": secrets.token_urlsafe(32),
-        "app": secrets.token_urlsafe(32),
-    }
+    credentials = (
+        read_credentials()
+        if STATE.is_file()
+        else {
+            "admin": secrets.token_urlsafe(32),
+            "app": secrets.token_urlsafe(32),
+            "worker": secrets.token_urlsafe(32),
+        }
+    )
     credentials["port"] = PORT
     credentials["database"] = DATABASE
     write_private(STATE, json.dumps(credentials))

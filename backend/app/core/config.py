@@ -42,6 +42,24 @@ class Settings(BaseSettings):
     audio_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
     audio_max_seconds: int = Field(default=60, ge=1, le=60)
     audio_scan_limit: int = Field(default=3, ge=1, le=20)
+    ffmpeg_path: FilePath | None = None
+    ffprobe_path: FilePath | None = None
+    video_max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=65536, le=50 * 1024 * 1024)
+    video_max_duration_seconds: float = Field(default=60, ge=1, le=60)
+    video_max_width: int = Field(default=1920, ge=16, le=1920)
+    video_max_height: int = Field(default=1080, ge=16, le=1080)
+    video_max_sampled_frames: int = Field(default=32, ge=1, le=32)
+    video_process_timeout_seconds: int = Field(default=120, ge=5, le=120)
+    video_job_timeout_seconds: int = Field(default=120, ge=10, le=120)
+    video_queue_seconds: int = Field(default=600, ge=60, le=1800)
+    video_scan_limit: int = Field(default=8, ge=1, le=20)
+    video_temp_dir: Path = BACKEND_DIR.parent / '.local' / 'video-tmp'
+    video_face_model_path: Path = (
+        BACKEND_DIR.parent / '.local' / 'video-models' / 'face_detection_yunet_2023mar.onnx'
+    )
+    video_deepfake_model_path: Path = (
+        BACKEND_DIR.parent / '.local' / 'video-models' / 'visual_deepfake.onnx'
+    )
     enable_video_analysis: bool = False
     enable_deepfake_audio: bool = False
     enable_deepfake_video: bool = False

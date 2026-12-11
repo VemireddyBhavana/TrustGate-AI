@@ -84,3 +84,7 @@ To enable model predictions, obtain the official UCI dataset, verify its checksu
 - A familiar face or voice and a trusted contact's confirmation each provide limited evidence. Real decisions require independent checks through known channels. If asked to share a password, OTP, or banking credential, stop and contact the institution using a channel you already trust.
 
 Start with the [cybersecurity learning guide](docs/CYBERSECURITY_BASICS.md), [requirements](docs/REQUIREMENTS.md), or [threat model](docs/THREAT_MODEL.md).
+
+## Phase 10 integration status
+
+The isolated Phase 10 branch adds consented video jobs and saved incidents to owner-scoped history, central risk assessment, dashboard counts, and report presentation. Upload admission returns `202`; a separate worker process consumes a MongoDB-backed queue capped at ten waiting jobs. A lock allows one worker per local staging directory. Video remains disabled by default because the worker does not yet run under an OS-level sandbox with hard process-tree resource limits and no-egress enforcement. No validated visual deepfake or synthetic-voice model is configured. See the [Phase 10 implementation report](docs/PHASE_10_IMPLEMENTATION_REPORT.md), [multimodal guide](docs/MULTIMODAL_INTEGRATION_GUIDE.md), and [test report](docs/END_TO_END_TEST_REPORT.md).

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Setup', 'Backend', 'Frontend', 'DatabaseStart', 'DatabaseStop', 'TestBackend', 'TestDatabase', 'TestFrontend', 'Lint', 'Build', 'Check')]
+    [ValidateSet('Setup', 'Backend', 'Frontend', 'VideoWorker', 'DatabaseStart', 'DatabaseStop', 'TestBackend', 'TestDatabase', 'TestFrontend', 'Lint', 'Build', 'Check')]
     [string] $Action,
     [string] $MongodPath
 )
@@ -72,6 +72,7 @@ switch ($Action) {
         Invoke-Backend @('-m', 'app')
     }
     'Frontend' { Invoke-Npm @('run', 'dev') }
+    'VideoWorker' { Invoke-Backend @('-m', 'app.analysis.video.worker') }
     { $_ -in 'DatabaseStart', 'DatabaseStop' } {
         Require-Venv
         $verb = @{ DatabaseStart = 'start'; DatabaseStop = 'stop' }[$Action]

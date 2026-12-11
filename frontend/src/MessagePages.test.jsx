@@ -79,7 +79,7 @@ test.each([503, 401])('scanner renders error HTTP %s without a result', async (s
 
 test('new account history is empty and renders the scan link', async () => {
   visit('/incidents', () => reply(200, { items: [], nextCursor: null }))
-  expect(await screen.findByText(/No messages analyzed yet/, {}, { timeout: 5000 })).toBeTruthy()
+  expect(await screen.findByText(/No evidence saved yet/, {}, { timeout: 5000 })).toBeTruthy()
 })
 
 test('loads an incident detail from the history response', async () => {
