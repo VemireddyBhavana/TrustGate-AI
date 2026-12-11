@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     resend_api_key: SecretStr | None = None
     resend_from_address: str | None = Field(default=None, max_length=254)
     resend_from_name: str = Field(default="TrustGate AI", min_length=1, max_length=80)
+    resend_webhook_secret: SecretStr | None = None
+    resend_contact_tracking_disabled: bool = False
+    trusted_contact_mode: Literal["disabled", "demo", "email"] = "demo"
     public_app_url: str = "http://127.0.0.1:5173"
     enable_gemini: bool = False
     gemini_api_key: SecretStr | None = None
@@ -153,6 +156,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_auth(self):
+        if self.trusted_contact_mode == "demo" and self.app_env not in {"development", "test"}:
+            raise ValueError(
+                "The synthetic contact inbox is available only in development and tests."
+            )
         if self.auth_enabled:
             keys = [self.auth_jwt_secret, self.auth_digest_secret]
             if any(key is None or len(key.get_secret_value().encode()) < 32 for key in keys):

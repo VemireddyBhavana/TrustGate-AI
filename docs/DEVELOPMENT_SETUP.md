@@ -1,6 +1,6 @@
 # Development setup on Windows
 
-This guide starts the Phase 4 prototype from `D:\TrustGate AI`. The home page displays two independent checks. **Backend API** means the FastAPI process answered. **Database** means the API reached MongoDB, recognized a transaction-capable topology, and checked access to the dedicated database.
+This guide starts the Phase 9 isolated checkout from `D:\TrustGate-AI-Phase9`. The home page displays two independent checks. **Backend API** means the FastAPI process answered. **Database** means the API reached MongoDB, recognized a transaction-capable topology, and checked access to the dedicated database.
 
 ## Required tools
 
@@ -21,7 +21,7 @@ If Node 24 and `mongod.exe` are already installed, the launcher can use them. Ot
 PowerShell download and verification commands for the versions used in this workspace:
 
 ```powershell
-Set-Location -LiteralPath 'D:\TrustGate AI'
+Set-Location -LiteralPath 'D:\TrustGate-AI-Phase9'
 $runtime = New-Item -ItemType Directory -Force -Path '.local\runtime'
 $nodeZip = 'node-v24.23.0-win-x64.zip'
 $mongoZip = 'mongodb-windows-x86_64-8.0.40.zip'

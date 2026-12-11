@@ -4,6 +4,8 @@ import argparse
 import asyncio
 import json
 import msvcrt
+import os
+import re
 import secrets
 import shutil
 import socket
@@ -23,22 +25,41 @@ SERVER_PEM = LOCAL / "server.pem"
 STATE = LOCAL / "bootstrap.json"
 APP_ENV = LOCAL / "client.env"
 HOST = "localhost"
-PORT = 27028
+PORT = int(os.environ.get("TRUSTGATE_MONGO_PORT", "27028"))
 REPLICA = "trustgate-dev"
-DATABASE = "trustgate_ai_dev"
+DATABASE = os.environ.get("TRUSTGATE_MONGO_DATABASE", "trustgate_ai_dev")
 ADMIN_USER = "trustgate_local_admin"
 APP_USER = "trustgate_local_app"
+
+if not 1024 <= PORT <= 65535:
+    raise RuntimeError("TRUSTGATE_MONGO_PORT must be an unprivileged TCP port.")
+if not re.fullmatch(r"trustgate_ai_[a-zA-Z0-9_]{1,52}", DATABASE):
+    raise RuntimeError("TRUSTGATE_MONGO_DATABASE must use the trustgate_ai_ prefix.")
+
+if STATE.is_file():
+    _saved_settings = json.loads(STATE.read_text(encoding="utf-8"))
+    PORT = int(_saved_settings.get("port", PORT))
+    DATABASE = _saved_settings.get("database", DATABASE)
+    if not 1024 <= PORT <= 65535:
+        raise RuntimeError("The saved workspace MongoDB port is invalid.")
+    if not re.fullmatch(r"trustgate_ai_[a-zA-Z0-9_]{1,52}", DATABASE):
+        raise RuntimeError("The saved workspace MongoDB database name is invalid.")
 
 
 def private_directory(directory: Path = LOCAL) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    user = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"], text=True)
+    system_directory = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32"
+    user = subprocess.check_output(
+        [str(system_directory / "whoami.exe"), "/user", "/fo", "csv", "/nh"], text=True
+    )
     sid = user.strip().rsplit(",", 1)[-1].strip('"')
     if not sid.startswith("S-1-"):
-        raise RuntimeError("Could not identify the current Windows user to protect local keys.")
+        raise RuntimeError(
+            "Could not identify the current Windows user to protect local keys."
+        )
     subprocess.run(
         [
-            "icacls.exe",
+            str(system_directory / "icacls.exe"),
             str(directory),
             "/inheritance:r",
             "/grant:r",
@@ -63,7 +84,9 @@ def workspace_lock():
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            raise RuntimeError("Another workspace MongoDB start or stop is in progress.") from None
+            raise RuntimeError(
+                "Another workspace MongoDB start or stop is in progress."
+            ) from None
         try:
             yield
         finally:
@@ -163,14 +186,18 @@ def find_openssl() -> str:
     git_ssl = Path(r"C:\Program Files\Git\mingw64\bin\openssl.exe")
     if git_ssl.is_file():
         return str(git_ssl)
-    raise RuntimeError("OpenSSL is unavailable. Install Git for Windows or make OpenSSL available.")
+    raise RuntimeError(
+        "OpenSSL is unavailable. Install Git for Windows or make OpenSSL available."
+    )
 
 
 def read_credentials() -> dict[str, str]:
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 
-def open_client(username: str | None = None, password: str | None = None, db: str = "admin"):
+def open_client(
+    username: str | None = None, password: str | None = None, db: str = "admin"
+):
     return AsyncMongoClient(
         HOST,
         PORT,
@@ -204,7 +231,9 @@ async def wait_for_primary() -> None:
             except AutoReconnect:
                 await asyncio.sleep(0.25)
         else:
-            raise RuntimeError("The workspace MongoDB did not answer with its TLS certificate.")
+            raise RuntimeError(
+                "The workspace MongoDB did not answer with its TLS certificate."
+            )
         if hello.get("setName") is None:
             await client.admin.command(
                 "replSetInitiate",
@@ -235,7 +264,9 @@ async def provision_users(credentials: dict[str, str]) -> None:
         await migrate_project_validators(db)
         users = await db.command("usersInfo", APP_USER)
         if not users["users"]:
-            await db.command("createUser", APP_USER, pwd=credentials["app"], roles=["readWrite"])
+            await db.command(
+                "createUser", APP_USER, pwd=credentials["app"], roles=["readWrite"]
+            )
     async with open_client(APP_USER, credentials["app"], DATABASE) as app:
         await app[DATABASE].command("listCollections", nameOnly=True)
     uri = f"mongodb://{APP_USER}:{credentials['app']}@{HOST}:{PORT}/?authSource={DATABASE}&replicaSet={REPLICA}"
@@ -253,6 +284,7 @@ async def migrate_project_validators(database) -> None:
             LEGACY_AUDIT_VALIDATOR,
             LEGACY_USER_VALIDATOR,
             PHASE4_AUDIT_VALIDATOR,
+            PHASE8_AUDIT_VALIDATOR,
             VALIDATORS,
         )
         from app.db.messages import (
@@ -263,7 +295,11 @@ async def migrate_project_validators(database) -> None:
     finally:
         sys.path.pop(0)
     migrations = (
-        ("audit_logs", (LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR), VALIDATORS["audit_logs"]),
+        (
+            "audit_logs",
+            (LEGACY_AUDIT_VALIDATOR, PHASE4_AUDIT_VALIDATOR, PHASE8_AUDIT_VALIDATOR),
+            VALIDATORS["audit_logs"],
+        ),
         ("users", (LEGACY_USER_VALIDATOR,), VALIDATORS["users"]),
         (
             "incidents",
@@ -281,31 +317,37 @@ async def migrate_project_validators(database) -> None:
 async def start(mongod: str | None) -> None:
     if port_is_busy():
         if not STATE.is_file() or not CA.is_file():
-            raise RuntimeError("MongoDB port 27028 is in use by an unrecognized process.")
+            raise RuntimeError(
+                f"MongoDB port {PORT} is in use by an unrecognized process."
+            )
         credentials = read_credentials()
         async with open_client(ADMIN_USER, credentials["admin"]) as admin:
             hello = await admin.admin.command("hello")
         if hello.get("setName") != REPLICA:
-            raise RuntimeError("Port 27028 is in use by another replica set.")
+            raise RuntimeError(f"Port {PORT} is in use by another replica set.")
         await provision_users(credentials)
         print("Workspace MongoDB is already running.")
         return
 
     mongod_path = find_mongod(mongod)
-    if not STATE.is_file():
-        write_private(
-            STATE,
-            json.dumps({"admin": secrets.token_urlsafe(32), "app": secrets.token_urlsafe(32)}),
-        )
-    credentials = read_credentials()
+    credentials = read_credentials() if STATE.is_file() else {
+        "admin": secrets.token_urlsafe(32),
+        "app": secrets.token_urlsafe(32),
+    }
+    credentials["port"] = PORT
+    credentials["database"] = DATABASE
+    write_private(STATE, json.dumps(credentials))
     keyfile = LOCAL / "replica.key"
     if not keyfile.is_file():
-        write_private(keyfile, secrets.token_urlsafe(64).replace("_", "/").replace("-", "+"))
+        write_private(
+            keyfile, secrets.token_urlsafe(64).replace("_", "/").replace("-", "+")
+        )
     if not SERVER_PEM.is_file() or not CA.is_file():
         create_keys(find_openssl())
     data = LOCAL / "data"
     data.mkdir(exist_ok=True)
-    process = subprocess.Popen(
+    process = await asyncio.to_thread(
+        subprocess.Popen,
         [
             mongod_path,
             "--dbpath",
@@ -343,7 +385,9 @@ async def start(mongod: str | None) -> None:
             process.terminate()
             process.wait(timeout=10)
         raise
-    print("Workspace MongoDB is running at localhost:27028 with TLS and authentication.")
+    print(
+        f"Workspace MongoDB is running at localhost:{PORT} with TLS and authentication."
+    )
 
 
 async def stop() -> None:
@@ -355,7 +399,9 @@ async def stop() -> None:
     async with open_client(ADMIN_USER, read_credentials()["admin"]) as admin:
         hello = await admin.admin.command("hello")
         if hello.get("setName") != REPLICA:
-            raise RuntimeError("Cannot stop a replica set belonging to another application.")
+            raise RuntimeError(
+                "Cannot stop a replica set belonging to another application."
+            )
         with suppress(AutoReconnect):
             await admin.admin.command("shutdown", force=True, timeoutSecs=3)
     for _ in range(40):

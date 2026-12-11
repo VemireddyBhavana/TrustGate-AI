@@ -10,10 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from app.analysis.scanner import Scanner  # noqa: E402
-from app.core.config import Settings  # noqa: E402
-from app.schemas.audio import AnalysisOptions  # noqa: E402
-from app.services.audio_analysis import AudioAnalyzer  # noqa: E402
+from app.analysis.scanner import Scanner
+from app.core.config import Settings
+from app.schemas.audio import AnalysisOptions
+from app.services.audio_analysis import AudioAnalyzer
 
 
 def edit_distance(reference, hypothesis):

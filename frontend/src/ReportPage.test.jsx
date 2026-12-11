@@ -2,12 +2,17 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import ReportPage from './pages/ReportPage.jsx'
+import VerificationReportPage from './pages/VerificationReportPage.jsx'
 import { combinedPresentation, incidentPresentation } from './services/reportPresentation.js'
 import { protectedRequest } from './services/auth.js'
-import { downloadJson } from './services/reports.js'
+import { downloadJson, downloadVerificationReport } from './services/reports.js'
 
 vi.mock('./services/auth.js', () => ({ protectedRequest: vi.fn() }))
-vi.mock('./services/reports.js', () => ({ downloadAnalysisReport: vi.fn(), downloadJson: vi.fn() }))
+vi.mock('./services/reports.js', () => ({
+  downloadAnalysisReport: vi.fn(),
+  downloadJson: vi.fn(),
+  downloadVerificationReport: vi.fn(),
+}))
 
 const id = 'a'.repeat(24)
 const sourceId = 'b'.repeat(24)
@@ -53,6 +58,7 @@ function visit(path) {
   render(<MemoryRouter initialEntries={[path]}><Routes>
     <Route path="/reports/:kind/:id" element={<ReportPage />} />
     <Route path="/risk/:id/report" element={<ReportPage combined />} />
+    <Route path="/verifications/:id/report" element={<VerificationReportPage />} />
   </Routes></MemoryRouter>)
 }
 
@@ -119,4 +125,60 @@ test('shows no export controls when the authorized report lookup fails', async (
   visit(`/risk/${id}/report`)
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Download JSON' })).toBeNull()
+})
+
+test('renders a verification report from persisted audit events with JSON and print controls', async () => {
+  const detail = {
+    id,
+    purpose: 'incident',
+    status: 'confirmed',
+    transport: 'demo',
+    deliveryStatus: 'demo_available',
+    contactId: beneficiaryId,
+    contactVersion: 2,
+    createdAt,
+    expiresAt: '2026-12-10T07:15:00Z',
+    simulation: true,
+    binding: {
+      transactionId: sourceId,
+      transactionVersion: 1,
+      assessmentId,
+      assessmentVersion: 1,
+      riskAssessmentId: beneficiaryId,
+      snapshotDigest: 'a'.repeat(64),
+    },
+    financialContext: {
+      id: sourceId,
+      amountMinor: 12500,
+      currency: 'INR',
+      beneficiaryName: 'Demo Recipient',
+      referenceHint: 'sim-…',
+      method: 'simulated_transfer',
+      purpose: 'family_support',
+      state: 'paused',
+      simulation: true,
+    },
+    timeline: [{
+      id: 'e'.repeat(24),
+      event: 'verification_confirmed',
+      actor: 'contact',
+      outcome: 'success',
+      reasonCode: 'contact_confirmed',
+      createdAt,
+    }],
+  }
+  protectedRequest.mockResolvedValue(detail)
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+  visit(`/verifications/${id}/report`)
+
+  const article = await screen.findByRole('article', { name: 'Trusted Contact Verification Report' })
+  expect(within(article).getByRole('heading', { name: 'Persisted event timeline' })).toBeTruthy()
+  expect(within(article).getByText('Contact response recorded')).toBeTruthy()
+  expect(within(article).getByText('₹125.00')).toBeTruthy()
+  expect(within(article).getByText(/does not authorize or complete a payment/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Download JSON' }))
+  expect(await screen.findByText('JSON download started.')).toBeTruthy()
+  expect(downloadVerificationReport).toHaveBeenCalledWith(detail)
+  fireEvent.click(screen.getByRole('button', { name: 'Print / Save as PDF' }))
+  await vi.waitFor(() => expect(print).toHaveBeenCalledOnce())
 })

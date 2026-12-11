@@ -24,6 +24,14 @@ const snapshot = {
   timeline: [],
   indicatorCategories: [{ key: 'urgency', count: 4 }],
   paymentStates: [{ key: 'paused', count: 1 }],
+  verificationSummary: {
+    activeContacts: 2,
+    pending: 3,
+    confirmed: 1,
+    denied: 2,
+    expired: 4,
+    revoked: 0,
+  },
   recentIncidents: [{
     id: 'saved-incident',
     analysisId: 'saved-analysis',
@@ -65,6 +73,9 @@ test('renders dashboard totals and recent incidents from the API response', asyn
   expect(statistics.getByText('17', { exact: true })).toBeTruthy()
   expect(statistics.getByText('8', { exact: true })).toBeTruthy()
   expect(statistics.getByText('4', { exact: true })).toBeTruthy()
+  const verification = screen.getByRole('heading', { name: 'Trusted-contact verification' }).closest('section')
+  expect(within(verification).getByText('Active contacts').parentElement.querySelector('dd').textContent).toBe('2')
+  expect(within(verification).getByText('Waiting for response').parentElement.querySelector('dd').textContent).toBe('3')
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/dashboard'))).toBe(true)
 })
 

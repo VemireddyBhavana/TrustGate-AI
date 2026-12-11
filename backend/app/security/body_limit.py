@@ -6,6 +6,7 @@ from app.core.errors import safe_error
 class AuthRequestLimits:
     def __init__(self, app, prefix: str):
         self.app = app
+        self.webhook = f"{prefix}/webhooks/resend"
         self.prefixes = (
             f"{prefix}/auth/",
             f"{prefix}/users/",
@@ -15,12 +16,19 @@ class AuthRequestLimits:
             f"{prefix}/financial/",
             f"{prefix}/risk/",
             f"{prefix}/simulated-transactions/",
+            f"{prefix}/contacts/",
+            f"{prefix}/verifications/",
+            f"{prefix}/public/verification/",
+            f"{prefix}/public/demo-inbox",
+            self.webhook,
         )
         self.collections = {
             f"{prefix}/dashboard",
             f"{prefix}/incidents",
             f"{prefix}/beneficiaries",
             f"{prefix}/simulated-transactions",
+            f"{prefix}/contacts",
+            f"{prefix}/verifications",
         }
         self.messages = f"{prefix}/analysis/messages"
         self.audio = f"{prefix}/analysis/audio"
@@ -36,6 +44,8 @@ class AuthRequestLimits:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers["Cache-Control"] = "no-store"
+                headers["Referrer-Policy"] = "no-referrer"
+                headers["X-Content-Type-Options"] = "nosniff"
             await send(message)
 
         if scope["method"] == "POST" and scope["path"] == self.audio:
@@ -43,7 +53,14 @@ class AuthRequestLimits:
             await self.app(scope, receive, private_response)
             return
         if scope["method"] in {"POST", "PATCH", "DELETE"}:
-            limit = 32_768 if scope["path"].rstrip("/") == self.messages else 8192
+            path = scope["path"].rstrip("/")
+            limit = (
+                65_536
+                if path == self.webhook
+                else 32_768
+                if path == self.messages
+                else 8192
+            )
             body = bytearray()
             while True:
                 chunk = await receive()

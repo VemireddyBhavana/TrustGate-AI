@@ -87,6 +87,8 @@
 .report-status { display: inline-block; color: #39475b; background: #edf1f4; border-radius: .3rem; padding: .08rem .3rem; font-size: .75rem; font-weight: 670; }
 .report-status-detected, .report-status-stale, .report-status-insufficient_history { color: #784200; background: #fff0cc; }
 .report-status-analyzed, .report-status-available, .report-status-not_detected, .report-status-clear { color: var(--emerald); background: #e5f4ed; }
+.report-status-confirmed { color: #784200; background: #fff0cc; }
+.report-status-denied, .report-status-expired, .report-status-revoked { color: #98252b; background: #fff1f0; }
 .report-finding-group ul { padding: 0; margin: 0; list-style: none; }
 .report-finding-group li { padding: .27rem 0; }
 .report-finding-group h3 { padding-top: .25rem; }

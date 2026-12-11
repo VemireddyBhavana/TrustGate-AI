@@ -24,6 +24,8 @@ async def readiness(request: Request, response: Response) -> dict[str, str]:
 @router.get("/system/integrations")
 async def integrations(_owner: Owner, service: Service, request: Request) -> dict:
     gemini = request.app.state.gemini_service
+    verification = request.app.state.verification_service
+    contact_mode = verification.contact_transport_mode if verification else "disabled"
     return {
         "email": {
             "status": "configured" if service.email.configured else "unavailable",
@@ -31,6 +33,14 @@ async def integrations(_owner: Owner, service: Service, request: Request) -> dic
         },
         "gemini": {
             "status": "configured" if gemini and gemini.configured else "unavailable",
+            "verification": "not_tested",
+        },
+        "trustedContacts": {
+            "mode": contact_mode,
+            "status": "synthetic_only" if contact_mode == "demo" else (
+                "configured" if contact_mode == "email" else "unavailable"
+            ),
+            "deliveryEvents": "configured" if contact_mode == "email" else "unavailable",
             "verification": "not_tested",
         },
     }

@@ -24,6 +24,10 @@ The React interface will send requests to a FastAPI service. The service will en
 
 The proposed stack is React and Vite, Tailwind CSS, React Router, Recharts, and a `fetch` wrapper. The backend uses Python, FastAPI, Uvicorn, Pydantic v2, MongoDB with PyMongo Async, signed JWT access tokens, and Argon2id. Pytest and optional Postman collections cover development checks. Optional media uses FFmpeg and a small multilingual Whisper model, with OpenCV, PyTorch, Transformers, or scikit-learn added where justified. Hosting and exact dependency versions are pending. [Architecture and compatibility review](docs/ARCHITECTURE.md)
 
+## Phase 9 trusted-contact demo
+
+Phase 9 adds owner-scoped contact enrollment, explicit consent, a separate synthetic inbox, one-time incident review links, and a final owner review for simulator records. Verification timelines come from retained owner-scoped audit events; minimized JSON and print-to-PDF reports use saved verification details. The demo inbox accepts only assigned `@demo.invalid` labels, keeps pending link material in process memory, and never contacts Resend. Optional live email mode requires separate authorization and delivery evidence; email channel access is not identity proof. Contact confirmation does not complete a payment; all completion remains a simulation state.
+
 ## Development status and roadmap
 
 Authenticated message scans use a trained English SMS spam classifier where supported, check wording and links offline, and store bounded evidence in MongoDB. Selected Hindi and Telugu cues have rule coverage. The local website includes owner-scoped simulator beneficiaries, INR financial assessments, audio analysis when explicitly enabled, security reports, email account workflows, and an optional consent-gated Gemini explanation. New accounts have empty history and receive a review finding when payment history is insufficient. This is not a production or live fraud-prevention service. [Progress](docs/PROGRESS.md) · [Financial risk guide](docs/FINANCIAL_RISK_GUIDE.md) · [Email and Gemini setup](docs/EMAIL_AI_SETUP.md)

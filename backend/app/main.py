@@ -18,6 +18,7 @@ from app.api.routes import (
     messages,
     risk,
     system,
+    verification,
 )
 from app.core.config import Settings, load_settings
 from app.core.errors import ApiError, safe_error
@@ -31,6 +32,7 @@ from app.services.financial import FinancialService
 from app.services.gemini import GeminiExplanationService
 from app.services.messages import MessageService
 from app.services.risk import RiskService
+from app.services.verification import VerificationService
 
 
 def create_app(settings: Settings | None = None, *, auth_collection_prefix: str = "") -> FastAPI:
@@ -46,6 +48,7 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
         app.state.message_service = None
         app.state.financial_service = None
         app.state.risk_service = None
+        app.state.verification_service = None
         app.state.audio_analyzer = None
         app.state.gemini_service = None
         app.state.audio_slots = Semaphore(1)
@@ -63,6 +66,7 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
             app.state.message_service = MessageService(scanner, app.state.auth_service)
             app.state.financial_service = FinancialService(app.state.message_service)
             app.state.risk_service = RiskService(app.state.financial_service)
+            app.state.verification_service = VerificationService(app.state.financial_service)
             app.state.gemini_service = GeminiExplanationService(
                 config,
                 app.state.auth_service,
@@ -76,6 +80,7 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
             if await app.state.database.is_ready():
                 try:
                     await app.state.auth_service.initialize()
+                    await app.state.verification_service.initialize()
                 except (PyMongoError, RuntimeError):
                     logger.warning("auth_database_unavailable")
         logger.info("api_started")
@@ -141,4 +146,5 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
     app.include_router(financial.router, prefix=prefix)
     app.include_router(explanations.router, prefix=prefix)
     app.include_router(risk.router, prefix=prefix)
+    app.include_router(verification.router, prefix=prefix)
     return app

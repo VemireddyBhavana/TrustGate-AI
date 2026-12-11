@@ -73,11 +73,20 @@ VALIDATORS = {
         {
             "_id": OID,
             "owner_id": OID,
-            "actor_type": {"enum": ["owner", "anonymous", "service"]},
+            "actor_type": {"enum": ["owner", "contact", "anonymous", "service"]},
             "actor_ref": OID,
             "target_id": OID,
             "target_type": {
-                "enum": ["auth", "user", "session", "incident", "beneficiary", "simulation"]
+                "enum": [
+                    "auth",
+                    "user",
+                    "session",
+                    "incident",
+                    "beneficiary",
+                    "simulation",
+                    "contact",
+                    "verification",
+                ]
             },
             "event_type": STRING,
             "event_key": HEX32,
@@ -110,7 +119,21 @@ VALIDATORS = {
 LEGACY_USER_VALIDATOR = deepcopy(VALIDATORS["users"])
 LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"]["email_verified"] = {"enum": [False]}
 LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"].pop("security_alerts_enabled")
-PHASE4_AUDIT_VALIDATOR = deepcopy(VALIDATORS["audit_logs"])
+PHASE8_AUDIT_VALIDATOR = deepcopy(VALIDATORS["audit_logs"])
+PHASE8_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["actor_type"]["enum"] = [
+    "owner",
+    "anonymous",
+    "service",
+]
+PHASE8_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"] = [
+    "auth",
+    "user",
+    "session",
+    "incident",
+    "beneficiary",
+    "simulation",
+]
+PHASE4_AUDIT_VALIDATOR = deepcopy(PHASE8_AUDIT_VALIDATOR)
 PHASE4_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"] = [
     "auth",
     "user",
@@ -129,7 +152,8 @@ async def ensure_validated_collection(database, name, validator, *, legacy=None)
             raise
     info = await database.command("listCollections", filter={"name": name})
     options = info["cursor"]["firstBatch"][0].get("options", {})
-    accepted = (validator, legacy) if legacy else (validator,)
+    prior = tuple(legacy) if isinstance(legacy, (tuple, list)) else (legacy,)
+    accepted = (validator, *(item for item in prior if item is not None))
     if (
         options.get("validator") not in accepted
         or options.get("validationAction", "error") != "error"
@@ -166,8 +190,6 @@ class AuthStore:
                     legacy=(
                         LEGACY_USER_VALIDATOR
                         if name == "users"
-                        else PHASE4_AUDIT_VALIDATOR
-                        if name == "audit_logs"
                         else None
                     ),
                 )
@@ -239,12 +261,18 @@ class AuthStore:
         outcome="success",
         reason=None,
         tx=None,
+        actor_type=None,
     ) -> None:
         now = now_utc()
         entry = {
             "event_type": event,
             "event_key": uuid4().hex,
-            "actor_type": "anonymous",
+            "actor_type": actor_type
+            or (
+                "owner"
+                if owner is not None and event not in {"login_failed", "refresh_replay_detected"}
+                else "anonymous"
+            ),
             "target_type": target_type,
             "outcome": outcome,
             "correlation_id": correlation,
@@ -254,8 +282,8 @@ class AuthStore:
         }
         if owner is not None:
             entry["owner_id"] = owner
-            if event not in {"login_failed", "refresh_replay_detected"}:
-                entry.update(actor_ref=owner, actor_type="owner")
+            if entry["actor_type"] == "owner":
+                entry["actor_ref"] = owner
         if target is not None:
             entry["target_id"] = target
         if reason is not None:

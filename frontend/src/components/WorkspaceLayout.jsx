@@ -14,6 +14,8 @@ const navigation = [
   ] },
   { label: 'Financial security', items: [
     { to: '/beneficiaries', label: 'Beneficiaries', icon: UsersRound },
+    { to: '/contacts', label: 'Trusted contacts', icon: UsersRound },
+    { to: '/verifications', label: 'Independent verification', icon: ShieldCheck },
     { to: '/simulations', label: 'Simulated payments', icon: Wallet },
   ] },
   { label: 'Activity', items: [

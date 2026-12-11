@@ -79,6 +79,7 @@ TOPICS = {
     ),
 }
 
+
 def safe_text(value: Any, limit: int) -> str:
     if not isinstance(value, str):
         return ""
@@ -93,8 +94,11 @@ def question_topic(question: str | None) -> str | None:
         return None
     words = question.casefold()
     return next(
-        (topic for topic, (keywords, _) in TOPICS.items()
-         if any(keyword in words for keyword in keywords)),
+        (
+            topic
+            for topic, (keywords, _) in TOPICS.items()
+            if any(keyword in words for keyword in keywords)
+        ),
         None,
     )
 
@@ -107,9 +111,7 @@ def safe_findings(result: dict) -> list[dict[str, str]]:
         if not isinstance(item, dict):
             continue
         finding = {
-            key: safe_text(item.get(key), 160)
-            for key in fields
-            if isinstance(item.get(key), str)
+            key: safe_text(item.get(key), 160) for key in fields if isinstance(item.get(key), str)
         }
         if finding:
             sanitized.append(finding)
@@ -128,8 +130,16 @@ class GeminiExplanationService:
         return bool(self.settings.enable_gemini and self.settings.gemini_api_key)
 
     async def explain(
-        self, owner, incident_id: str | None, question: str | None, consent: bool, ip, rid,
-        *, language: str = "en", saved_risk: dict | None = None,
+        self,
+        owner,
+        incident_id: str | None,
+        question: str | None,
+        consent: bool,
+        ip,
+        rid,
+        *,
+        language: str = "en",
+        saved_risk: dict | None = None,
     ):
         await self.auth.throttle(
             "gemini_explanation",
@@ -156,10 +166,12 @@ class GeminiExplanationService:
                 "coverage": decision["coverage"],
                 "findings": [
                     {
-                        "code": item["code"], "source": item["modality"],
+                        "code": item["code"],
+                        "source": item["modality"],
                         "severity": item["severity"],
                     }
-                    for item in saved_risk["observations"] if item["status"] == "detected"
+                    for item in saved_risk["observations"]
+                    if item["status"] == "detected"
                 ][:16],
                 "limitations": decision["missingEvidence"][:12],
                 "recommendations": decision["recommendations"],
@@ -173,8 +185,11 @@ class GeminiExplanationService:
             payload = await self._owned_findings(owner, oid, rid)
         else:
             payload = {
-                "kind": "general", "coverage": "general guidance", "findings": [],
-                "limitations": [], "recommendations": [],
+                "kind": "general",
+                "coverage": "general guidance",
+                "findings": [],
+                "limitations": [],
+                "recommendations": [],
             }
         topic = question_topic(question)
         input_data = {
@@ -191,8 +206,11 @@ class GeminiExplanationService:
             return self._response(oid, local, payload, mode="local_only")
         if saved_risk is not None:
             await self.auth.store.audit(
-                "risk_external_explanation_requested", rid, owner=owner.user["_id"],
-                target=oid, target_type="incident",
+                "risk_external_explanation_requested",
+                rid,
+                owner=owner.user["_id"],
+                target=oid,
+                target_type="incident",
             )
         if not self.configured:
             await self.auth.store.audit(
@@ -313,9 +331,7 @@ class GeminiExplanationService:
                     "kind": "audio",
                     "coverage": safe_text(result.get("coverage"), 40) or "unknown",
                     "findings": safe_findings(text),
-                    "modelStatus": safe_text(
-                        (text.get("modelEvidence") or {}).get("status"), 40
-                    ),
+                    "modelStatus": safe_text((text.get("modelEvidence") or {}).get("status"), 40),
                     "limitations": [
                         safe_text(item, 180) for item in result.get("limitations", [])[:5]
                     ],
@@ -331,9 +347,7 @@ class GeminiExplanationService:
                 "coverage": safe_text(result.get("coverage"), 40) or "unknown",
                 "findings": safe_findings(result),
                 "modelStatus": safe_text((result.get("modelEvidence") or {}).get("status"), 40),
-                "limitations": [
-                    safe_text(item, 180) for item in result.get("limitations", [])[:5]
-                ],
+                "limitations": [safe_text(item, 180) for item in result.get("limitations", [])[:5]],
                 "recommendations": [
                     safe_text(item.get("text"), 180)
                     for item in result.get("recommendations", [])[:5]
@@ -407,8 +421,9 @@ class GeminiExplanationService:
                 "That does not prove a request is safe."
             )
         explanation = (
-            TOPICS[topic][1] if topic else
-            "Pause and verify unexpected or high-pressure requests independently."
+            TOPICS[topic][1]
+            if topic
+            else "Pause and verify unexpected or high-pressure requests independently."
         )
         if data["kind"] != "general":
             explanation = (

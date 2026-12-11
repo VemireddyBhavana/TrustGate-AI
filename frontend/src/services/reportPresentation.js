@@ -2,10 +2,10 @@ import { concernLabels, money, readable } from './risk.js'
 
 export const reportTitles = {
   message: 'Message Analysis', audio: 'Audio Analysis', financial: 'Financial Assessment',
-  risk: 'Combined Fraud Risk Assessment',
+  risk: 'Combined Fraud Risk Assessment', verification: 'Trusted Contact Verification Report',
 }
 
-const prefixes = { message: 'MSG', audio: 'AUD', financial: 'FIN', risk: 'RISK' }
+const prefixes = { message: 'MSG', audio: 'AUD', financial: 'FIN', risk: 'RISK', verification: 'VER' }
 export const modalityNames = {
   message: 'Message analysis', audio: 'Audio analysis', financial: 'Financial assessment',
   beneficiary: 'Beneficiary assessment', video: 'Video analysis', synthetic_voice: 'Synthetic voice detection',
@@ -91,6 +91,8 @@ export const statusLabels = {
   analyzed: 'Analyzed', available: 'Analyzed', model_label: 'Analyzed',
   insufficient_history: 'Insufficient history', not_evaluated: 'Not evaluated',
   missing: 'Missing evidence', unavailable: 'Unavailable', inconclusive: 'Inconclusive', stale: 'Reassessment needed',
+  pending: 'Awaiting response', confirmed: 'Response recorded', denied: 'Declined',
+  expired: 'Expired', revoked: 'Revoked',
 }
 
 const formatter = new Intl.DateTimeFormat('en-IN', {
@@ -113,6 +115,132 @@ export function reportDate(value) {
 
 export function reportReference(kind, id) {
   return `TG-${prefixes[kind]}-${id.slice(-10).toUpperCase()}`
+}
+
+const verificationEvents = {
+  contact_enrollment_requested: 'Contact enrollment requested',
+  contact_consent_recorded: 'Contact explicitly consented',
+  contact_consent_declined: 'Contact declined enrollment',
+  verification_started: 'Verification request created',
+  verification_confirmed: 'Contact response recorded',
+  verification_denied: 'Contact declined the request',
+  verification_expired: 'Verification request expired',
+  verification_revoked: 'Verification request revoked',
+  verification_delivery_failed: 'Notification delivery failed',
+  verification_delivery_lost: 'Notification outcome could not be recovered',
+  simulation_created: 'Simulated request created',
+  simulation_cancelled: 'Simulated request cancelled',
+  simulation_completed: 'Owner completed simulated review',
+  simulation_review_completed: 'Owner review recorded',
+}
+
+export function verificationEventTitle(event) {
+  return verificationEvents[event] ?? readable(event || 'unknown_event')
+}
+
+export function verificationPresentation(record) {
+  if (!record?.id || !record.createdAt || !Array.isArray(record.timeline)) {
+    throw new TypeError('A saved verification detail is required.')
+  }
+  const status = record.status
+  const tone = status === 'confirmed' ? 'warning'
+    : status === 'pending' ? 'warning'
+      : status === 'denied' || status === 'expired' || status === 'revoked' ? 'restricted' : 'neutral'
+  const context = record.financialContext
+  const binding = record.binding ?? {}
+  const payment = context ? [
+    ['Simulated request ID', context.id],
+    ['Beneficiary', context.beneficiaryName],
+    ['Masked destination reference', context.referenceHint],
+    ['Method', readable(context.method ?? 'unknown')],
+    ['Purpose', readable(context.purpose ?? 'unknown')],
+    ['Simulator state', readable(context.state ?? 'unknown')],
+  ].filter(([, value]) => value != null) : []
+  const timeline = record.timeline.map(event => ({
+    id: event.id,
+    event: event.event,
+    title: verificationEventTitle(event.event),
+    actor: readable(event.actor ?? 'unknown'),
+    outcome: readable(event.outcome ?? 'unknown'),
+    reasonCode: event.reasonCode ?? null,
+    createdAt: event.createdAt,
+  }))
+  const recommendations = record.purpose === 'enrollment'
+    ? status === 'confirmed'
+      ? ['Wait until the full 24-hour cooling period has passed before requesting a review.', 'Consent records channel participation; it does not independently prove identity.']
+      : status === 'pending'
+        ? ['Wait for explicit contact consent before relying on this enrollment.', 'Do not interpret notification acceptance as proof of delivery or identity.']
+        : ['This enrollment is not eligible for incident review.', 'Use only a contact who has explicitly agreed to participate.']
+    : status === 'confirmed'
+      ? ['Recheck the saved amount, beneficiary and destination before any owner review.', 'The contact response is advisory; only the owner may complete or cancel this simulated request.']
+      : status === 'pending'
+        ? ['Wait for the contact response or cancel the simulated request.', 'Do not interpret notification acceptance as proof of delivery or identity.']
+        : ['Keep the simulated request restricted.', 'Create a new verification only after reviewing the saved financial context and eligibility.']
+
+  return {
+    kind: 'verification',
+    id: record.id,
+    reference: reportReference('verification', record.id),
+    date: record.createdAt,
+    outcome: statusLabels[status] ?? readable(status ?? 'unknown'),
+    tone,
+    summary: record.purpose === 'enrollment'
+      ? 'This record documents trusted-contact consent and enrollment status.'
+      : 'This record documents an advisory review of one exact simulated request.',
+    restriction: context ? `Simulator state: ${readable(context.state)}` : 'No real payment is connected',
+    verification: record.purpose === 'enrollment'
+      ? 'Contact channel confirmation is not proof of identity.'
+      : 'Advisory response only; it does not authorize or complete a payment.',
+    amount: context ? money(context.amountMinor) : null,
+    coverage: [{
+      key: 'verification',
+      title: record.purpose === 'enrollment' ? 'Contact consent' : 'Independent contact response',
+      status,
+      description: record.transport === 'demo'
+        ? 'Synthetic demo transport; no real person or independent identity is verified.'
+        : 'Email channel possession only; identity and mailbox arrival are not independently verified.',
+    }],
+    groups: [],
+    models: [],
+    recommendations,
+    payment,
+    limits: context || record.purpose === 'enrollment' ? [] : [{
+      title: record.financialContextStatus === 'changed'
+        ? 'Financial context binding changed'
+        : 'Financial context unavailable',
+      status: 'unavailable',
+      description: record.financialContextStatus === 'changed'
+        ? 'The current simulator snapshot does not match the snapshot bound to this verification. Changed financial details are omitted.'
+        : 'The saved simulator record is no longer available for this report.',
+    }],
+    detectedLanguages: [],
+    differences: [],
+    rules: [],
+    observations: timeline.map(event => ({
+      code: event.event,
+      status: event.outcome,
+      source: event.actor,
+      label: event.reasonCode,
+    })),
+    sources: [],
+    timeline,
+    trace: [
+      ['Verification ID', record.id],
+      ['Purpose', record.purpose],
+      ['Contact ID', record.contactId],
+      ['Contact version', record.contactVersion],
+      ['Transaction ID', binding.transactionId],
+      ['Transaction version', binding.transactionVersion],
+      ['Financial assessment ID', binding.assessmentId],
+      ['Financial assessment version', binding.assessmentVersion],
+      ['Risk assessment ID', binding.riskAssessmentId],
+      ['Risk policy version', binding.riskPolicyVersion],
+      ['Risk normalization version', binding.riskNormalizationVersion],
+      ['Financial binding digest', binding.financialBindingDigest],
+      ['Simulation snapshot digest', binding.snapshotDigest],
+      ['Capability expiry', record.expiresAt],
+    ],
+  }
 }
 
 function detail(item) {

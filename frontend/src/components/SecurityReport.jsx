@@ -68,6 +68,25 @@ function Decision({ report }) {
   </section>
 }
 
+function VerificationTimeline({ events }) {
+  if (!events?.length) return <section className="report-section">
+    <h2>Persisted event timeline</h2>
+    <p>No retained audit events are available for this verification.</p>
+  </section>
+  return <section className="report-section">
+    <h2>Persisted event timeline</h2>
+    <p className="report-muted">Events below are loaded from the owner-scoped audit log; no status history is inferred.</p>
+    <table className="report-table report-audit-table">
+      <thead><tr><th scope="col">Event</th><th scope="col">Actor / outcome</th><th scope="col">Recorded time</th></tr></thead>
+      <tbody>{events.map(event => <tr key={event.id}>
+        <th scope="row">{event.title}</th>
+        <td>{event.actor} · {event.outcome}{event.reasonCode && <span className="report-audit-secondary">{event.reasonCode}</span>}</td>
+        <td>{reportDate(event.createdAt)}</td>
+      </tr>)}</tbody>
+    </table>
+  </section>
+}
+
 function Appendix({ report }) {
   const producers = [...new Set([
     ...report.sources.map(source => source.producerVersion),
@@ -78,16 +97,18 @@ function Appendix({ report }) {
     <h2>Technical appendix</h2>
     <p className="report-muted">Full references and raw status codes for audit and record matching.</p>
     <Facts entries={report.trace.filter(([, value]) => value != null)} technical />
-    <h3>Evidence source references</h3>
-    <table className="report-table report-audit-table">
-      <thead><tr><th scope="col">Source</th><th scope="col">Incident / analysis IDs</th><th scope="col">Revision and time</th></tr></thead>
-      <tbody>{report.sources.map(source => <tr key={source.alias}>
-        <th scope="row">{source.alias}<span className="report-audit-secondary">{modalityNames[source.kind]}</span></th>
-        <td><code>{source.incidentId}</code><br /><code>{source.analysisId}</code></td>
-        <td>Result v{source.version ?? '—'} · {alias(source.producerVersion)}
-          <span className="report-audit-secondary">{reportDate(source.observedAt)}</span></td>
-      </tr>)}</tbody>
-    </table>
+    {!!report.sources.length && <>
+      <h3>Evidence source references</h3>
+      <table className="report-table report-audit-table">
+        <thead><tr><th scope="col">Source</th><th scope="col">Incident / analysis IDs</th><th scope="col">Revision and time</th></tr></thead>
+        <tbody>{report.sources.map(source => <tr key={source.alias}>
+          <th scope="row">{source.alias}<span className="report-audit-secondary">{modalityNames[source.kind]}</span></th>
+          <td><code>{source.incidentId}</code><br /><code>{source.analysisId}</code></td>
+          <td>Result v{source.version ?? '—'} · {alias(source.producerVersion)}
+            <span className="report-audit-secondary">{reportDate(source.observedAt)}</span></td>
+        </tr>)}</tbody>
+      </table>
+    </>}
     {!!producers.length && <>
       <h3>Model and rule versions</h3>
       <dl className="report-producers">{producers.map((producer, index) => <div key={producer}>
@@ -116,6 +137,7 @@ export default function SecurityReport({ report, backTo, download, pending = fal
   const title = reportTitles[report.kind]
   const fileTitle = `TrustGate-AI-${report.reference}`
   const Icon = report.tone === 'neutral' ? ShieldCheck : ShieldAlert
+  const backLabel = report.kind === 'verification' ? 'Back to verification record' : 'Back to assessment'
 
   useEffect(() => {
     const previousTitle = document.title
@@ -147,7 +169,7 @@ export default function SecurityReport({ report, backTo, download, pending = fal
   const busy = pending || ['preparing', 'exporting'].includes(feedback)
   return <div className="security-report-preview">
     <nav className="security-report-toolbar" aria-label="Report actions">
-      <Link className="secondary-action" to={backTo}><ArrowLeft size={16} aria-hidden="true" /> Back to assessment</Link>
+      <Link className="secondary-action" to={backTo}><ArrowLeft size={16} aria-hidden="true" /> {backLabel}</Link>
       <div>
         <button className="secondary-action" type="button" disabled={busy} onClick={exportJson}><Download size={16} aria-hidden="true" /> Download JSON</button>
         <button className="retry-button" type="button" disabled={busy} onClick={print}><Printer size={16} aria-hidden="true" /> Print / Save as PDF</button>
@@ -169,7 +191,7 @@ export default function SecurityReport({ report, backTo, download, pending = fal
         </div>
         <div className={`report-decision report-decision-${report.tone}`}>
           <div className="report-decision-label"><Icon size={21} aria-hidden="true" />
-            <div><span>{report.kind === 'risk' ? 'Overall concern' : 'Assessment outcome'}</span><strong>{report.outcome}</strong></div>
+            <div><span>{report.kind === 'risk' ? 'Overall concern' : report.kind === 'verification' ? 'Verification outcome' : 'Assessment outcome'}</span><strong>{report.outcome}</strong></div>
           </div>
           <p>{report.summary}</p>
           <Facts entries={[
@@ -191,6 +213,7 @@ export default function SecurityReport({ report, backTo, download, pending = fal
         <Facts entries={report.payment} />
         <p className="report-muted">Reassess if the amount, beneficiary, destination or supporting evidence changes.</p>
       </section>}
+      {report.kind === 'verification' && <VerificationTimeline events={report.timeline} />}
       <Findings groups={report.groups} />
       <Decision report={report} />
       <Appendix report={report} />

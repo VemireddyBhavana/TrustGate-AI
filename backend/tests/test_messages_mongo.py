@@ -2,12 +2,12 @@ import json
 import os
 from pathlib import Path
 from secrets import token_urlsafe
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
+from mongo_support import assert_mongo_test_target
 from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
 from test_accounts_mongo import ROOT, setup_account, write
 
@@ -34,9 +34,7 @@ def message_app():
         auth_jwt_secret=token_urlsafe(48),
         auth_digest_secret=token_urlsafe(48),
     )
-    assert config.mongodb_uri is not None and config.mongodb_database == "trustgate_ai_dev"
-    uri = urlsplit(config.mongodb_uri.get_secret_value())
-    assert uri.hostname in {"127.0.0.1", "localhost"} and uri.port == 27028
+    assert_mongo_test_target(config)
     prefix = f"_phase4_{uuid4().hex}_"
     app = create_app(config, auth_collection_prefix=prefix)
     with TestClient(app, base_url="https://testserver") as client:
@@ -46,7 +44,13 @@ def message_app():
         finally:
 
             async def cleanup():
-                for name in (*MESSAGE_VALIDATORS, *VALIDATORS):
+                for name in (
+                    *MESSAGE_VALIDATORS,
+                    *VALIDATORS,
+                    "contacts",
+                    "verification_requests",
+                    "resend_webhook_events",
+                ):
                     await store.auth.database.drop_collection(f"{prefix}{name}")
 
             client.portal.call(cleanup)

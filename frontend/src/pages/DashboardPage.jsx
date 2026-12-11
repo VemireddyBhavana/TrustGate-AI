@@ -119,6 +119,19 @@ export default function DashboardPage() {
           <dt>{title}</dt><dd>{data.summary[key]}</dd>
         </div>)}
       </dl>
+      {data.verificationSummary && <section className="account-panel">
+        <header className="panel-heading"><h2>Trusted-contact verification</h2>
+          <Link className="text-action" to="/verifications">Review requests</Link></header>
+        <dl className="risk-context">
+          <div><dt>Active contacts</dt><dd>{data.verificationSummary.activeContacts}</dd></div>
+          <div><dt>Waiting for response</dt><dd>{data.verificationSummary.pending}</dd></div>
+          <div><dt>Confirmed</dt><dd>{data.verificationSummary.confirmed}</dd></div>
+          <div><dt>Denied</dt><dd>{data.verificationSummary.denied}</dd></div>
+          <div><dt>Expired</dt><dd>{data.verificationSummary.expired}</dd></div>
+        </dl>
+        <p className="account-help">Counts come from your saved verification requests. Contact confirmation is advisory; only a separate owner action can complete a simulated request.</p>
+        <Link to="/contacts">Manage trusted contacts</Link>
+      </section>}
       {data.risk && <CombinedRisk data={data.risk} />}
       <div className="dashboard-grid dashboard-charts">
         <Timeline days={data.timeline} />

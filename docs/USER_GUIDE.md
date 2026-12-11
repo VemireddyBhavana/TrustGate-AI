@@ -4,9 +4,18 @@ Use **Central risk assessment** to combine your saved message, audio and financi
 
 TrustGate AI is a local learning prototype. Use fictional examples or content you have permission to analyze. All payments stay in the simulator. Verify unexpected requests independently through a contact method you already trust.
 
+## Trusted-contact demo
+
+1. Open [Trusted contacts](http://127.0.0.1:5173/contacts), reauthenticate, choose a fictional label and one assigned synthetic destination, then request consent.
+2. Open the [isolated demo inbox](http://127.0.0.1:5173/demo-inbox), choose the same synthetic destination, and follow the one-time invitation. Explicit acceptance starts a 24-hour cooling period. A replacement needs new consent and a new cooling period.
+3. After an eligible contact and a current central risk assessment exist, open [Independent verification](http://127.0.0.1:5173/verifications), choose the paused simulation and contact, then reauthenticate to create the demo request.
+4. The contact reviews the exact simulated amount and recipient. Confirming records an advisory response and does not unpause or complete the simulation. The owner must return to the request, reauthenticate, and separately complete or cancel it.
+
+The inbox is synthetic and process-memory only. Anyone who knows one of the fixed demo destinations can inspect messages addressed to it. The verification history links to a persisted event timeline and a print-ready report; JSON includes only minimized saved context and audit events. Do not use these pages for real contacts or real payment decisions. Restarting the API clears messages and revokes pending capabilities.
+
 ## Start on Windows
 
-From `D:\TrustGate AI`, install dependencies on a fresh checkout and start the workspace MongoDB replica set.
+From `D:\TrustGate-AI-Phase9`, install dependencies on this isolated checkout and start the workspace MongoDB replica set. Do not switch to or modify the original shared `D:\TrustGate AI` checkout.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Setup

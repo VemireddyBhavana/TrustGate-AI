@@ -107,4 +107,4 @@ class SimulationInput(StrictInput):
 
 
 class ReviewInput(VersionInput):
-    decision: Literal["cancel"]
+    decision: Literal["cancel", "complete"]

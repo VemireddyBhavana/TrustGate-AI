@@ -6,6 +6,12 @@ Exercise deterministic categories, related warning deduplication, model abstenti
 
 The Phase 1–6 local browser regression covers empty and populated owner dashboards, synthetic browser microphone capture, output generated from stored analysis, simulator cancellation, cross-owner denials and persistence following an isolated API restart. Provider mocks and live provider verification are tracked independently. [Phase 1–6 verification report](PHASE_1_TO_6_FINAL_REPORT.md)
 
+## Phase 9 verification evidence
+
+The Phase 9 MongoDB cases use synthetic owners and the authenticated local transaction-capable replica set. They cover consent and cooling-off, expiry, one-time replay protection, owner scope, event persistence, contact lifecycle, concurrent outcomes, and binding the exact saved financial/simulator snapshot to an independent response. A changed snapshot must omit financial details and cannot authorize review. Frontend coverage checks the persisted timeline view, minimized JSON download, print action, and enrollment reports where financial context is not applicable.
+
+The automated checks do not prove that a live Resend message was accepted, delivered, or arrived in a mailbox, nor that an email recipient is independent or has a verified legal identity. Record those only from authorized evidence and keep demo inbox results labeled synthetic. A complete authenticated Chrome walkthrough requires a synthetic local account session; never put its credentials in test evidence or chat. The run-by-run outcomes and any blocked manual checks are recorded in [PROGRESS.md](PROGRESS.md) and [the Phase 9 report](PHASE_9_IMPLEMENTATION_REPORT.md).
+
 ## Phase 4 text analysis verification
 
 The tests cover Unicode normalization, duplicate grouping and split reproducibility, genuine model fitting and JSON inference parity, absent or corrupted artifacts, currency extraction, context suppression, credential redaction, and offline URL parsing with DNS and socket calls blocked. Live tests verify real authenticated persistence, actor isolation, empty history, both result APIs, pagination, rate limits, rollback, unavailable dependencies, and retention indexes. Frontend tests use controlled API responses. The real Chrome run uses 14 synthetic challenge messages plus one rules-only submission during a missing-model restart. It checks every stored result and verifies data persists across restarts and that the second account cannot access it. [Browser results](scam-smoke-results.json) · [Held-out evaluation](scam-evaluation.json)
@@ -56,7 +62,7 @@ Targets below are expected behaviors to verify during implementation. For negati
 
 | Scenario | Expected workflow |
 | --- | --- |
-| Family emergency pressure | Text contains urgency, secrecy and a ₹50,000 request to an unfamiliar simulated beneficiary. The transaction pauses. An already eligible contact confirms exact details in the separate demo inbox. State reaches `ready_for_review`. The owner reauthenticates and separately chooses to complete. Check both actor events and the final simulated state. |
+| Family emergency pressure | Text contains urgency, secrecy and a Rs 50,000 request to an unfamiliar simulated beneficiary. The transaction pauses. An already eligible contact confirms exact details in the separate demo inbox. The simulation remains paused until the owner reauthenticates and separately chooses completion. Check both actor events and the final simulated state. |
 | Contact denies or does not respond | Repeat with independent fixtures. Denial immediately preserves a hold. Advancing the clock beyond expiry also preserves restriction before cleanup. Owner completion fails for both, while cancellation is available. |
 | Credential disclosure | Example message requests an OTP alongside a transfer. Explain why sharing a code is unsafe. Review results without displaying the code. Transaction creation is blocked. |
 | Insufficient evidence | Use an unsupported language, unavailable optional model, or absent financial history. See a clear reason and a path to text/independent checks. A paused simulation remains restricted without eligible verification. |

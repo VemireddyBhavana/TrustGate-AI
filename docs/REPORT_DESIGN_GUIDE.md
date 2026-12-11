@@ -21,6 +21,14 @@ The first page shows the saved outcome, simulated amount, decision rationale, ve
 - The print action invokes the browser's native dialog. Choose **Save as PDF** for a local PDF or select a printer. The document title proposes a descriptive filename. Chrome and Edge versions with CSS paged margin boxes show repeated report headers and page numbers. Print backgrounds and page-margin support can vary by browser and printer.
 - Fonts are served locally. The report uses the existing Inter Variable family and pinned Noto Sans Devanagari and Telugu subsets. The Noto fonts use SIL Open Font License 1.1, and their npm packages include license notices. Reports display saved language coverage with native script labels. The surrounding report copy is English. [Devanagari font](https://github.com/notofonts/devanagari) · [Telugu font](https://github.com/notofonts/telugu) · [Chromium print margin support](https://developer.chrome.com/blog/print-margins)
 
+## Phase 9 verification report
+
+The verification route loads owner-scoped `GET /verifications/{id}` data. Its event timeline is built only from retained persisted audit events, ordered by database timestamp; it does not invent intermediate states from the current status. The technical appendix records the bound request, contact, assessment, policy and simulator snapshot identifiers and versions.
+
+Verification JSON uses an explicit allowlist of saved fields and audit events. It excludes capability values, full contact destinations, provider payloads and raw message/media content. Financial details appear only while the current simulator snapshot matches the immutable digest stored on the verification; a mismatch is labeled and the changed context is omitted. Enrollment records correctly show financial context as not applicable. PDF output is the professional, print-styled report opened through Chrome's native **Print / Save as PDF** action; the application does not claim to generate a binary PDF itself.
+
+Demo transport is synthetic only. A configured Resend route is labeled **configured, not tested** until provider evidence exists. Resend acceptance, signed delivery events, recipient-mail-server acceptance, mailbox arrival, contact channel possession and identity verification are separate outcomes.
+
 ## Phase 7 extension
 
 After Phase 7 supplies authorized, versioned video results, map the saved video evidence into the shared coverage, findings and appendix sections. Reuse the same report shell and pagination. Add only approved, minimized visual and transcript-derived evidence fields. Keep raw media and experimental authenticity claims outside report summaries. The current reports show recorded unavailable video evidence from the combined assessment. [Video integration contract](PHASE_7_INTEGRATION_CONTRACT.md)

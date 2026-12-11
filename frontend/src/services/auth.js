@@ -14,8 +14,9 @@ export function sessionCsrf() {
     .find((entry) => entry.startsWith(prefix))?.slice(prefix.length)
 }
 
-async function request(path, { method = 'GET', payload, formData, csrf, idempotencyKey, timeout = 7000 } = {}) {
+async function request(path, { method = 'GET', payload, formData, csrf, idempotencyKey, headers: extraHeaders, timeout = 7000 } = {}) {
   const headers = {}
+  Object.assign(headers, extraHeaders)
   if (csrf) headers['X-CSRF-Token'] = csrf
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   if (payload !== undefined) headers['Content-Type'] = 'application/json'

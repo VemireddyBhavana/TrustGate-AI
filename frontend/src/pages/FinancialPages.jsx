@@ -343,22 +343,25 @@ export function SimulationDetailPage() {
   const { id } = useParams()
   const path = `/simulated-transactions/${encodeURIComponent(id)}`
   const read = usePrivateRead(path)
+  const verifications = usePrivateRead(`/verifications?transactionId=${encodeURIComponent(id)}&purpose=incident&limit=10`)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const data = read.data
 
-  async function cancel(event) {
+  async function review(decision, event) {
     event.preventDefault()
     if (busy || !data) return
-    const form = event.currentTarget
+    const form = event.currentTarget.closest('form')
+    if (!form?.reportValidity()) return
     const password = new FormData(form).get('password')
     form.reset()
     setBusy(true)
     setError(null)
     try {
       await protectedRequest('/auth/reauthenticate', { method: 'POST', payload: { password } })
-      await protectedRequest(`${path}/review`, { method: 'POST', payload: { decision: 'cancel', expectedVersion: data.stateVersion } })
+      await protectedRequest(`${path}/review`, { method: 'POST', payload: { decision, expectedVersion: data.stateVersion } })
       read.retry()
+      verifications.retry()
     } catch (issue) { setError(issue) } finally { setBusy(false) }
   }
 
@@ -377,11 +380,29 @@ export function SimulationDetailPage() {
         <div><dt>Snapshot fingerprint</dt><dd className="snapshot-digest">{data.snapshotDigest}</dd></div>
       </dl>
       <Link to={`/financial/assessments/${data.assessmentId}`}>Open saved assessment</Link>
+      {data.state === 'paused' && <aside className="safety-note">
+        <p>This request is still paused. Create or refresh its central risk assessment, then request an eligible contact’s independent review.</p>
+        <Link to="/risk">Open central risk assessment</Link>
+        <Link to={`/verifications?transactionId=${encodeURIComponent(data.id)}`}>Open contact verification</Link>
+      </aside>}
       <h2>Review findings</h2><Findings findings={data.findings} />
-      {['paused', 'ready_for_review'].includes(data.state) && <form className="account-form" onSubmit={cancel}>
-        <h2>Cancel this simulated request</h2>
+      <section className="account-panel">
+        <h2>Contact verification history</h2>
+        {verifications.loading && <p role="status">Loading verification history…</p>}
+        {verifications.data?.items.length === 0 && <p>No contact verification is recorded for this request.</p>}
+        <ul className="finding-list">{verifications.data?.items.map((item) => <li key={item.id}>
+          <strong>{item.status}</strong><p>{item.deliveryStatus} · expires {new Date(item.expiresAt).toLocaleString()}</p>
+        </li>)}</ul>
+        {verifications.error && <p>Verification history is unavailable.</p>}
+      </section>
+      {['paused', 'ready_for_review'].includes(data.state) && <form className="account-form">
+        <h2>Make a separate owner decision</h2>
         <label>Confirm your password<input name="password" type="password" autoComplete="current-password" required /></label>
-        <button type="submit" className="retry-button" disabled={busy}>{busy ? 'Cancelling…' : 'Cancel request'}</button>
+        <div className="account-links">
+          <button type="button" className="retry-button" disabled={busy} onClick={(event) => review('complete', event)}>{busy ? 'Saving…' : 'Complete simulated request'}</button>
+          <button type="button" className="secondary-action" disabled={busy} onClick={(event) => review('cancel', event)}>Cancel request</button>
+        </div>
+        {data.state === 'paused' && <p className="account-help">Completion stays blocked until current policy and required independent contact verification pass. This action records a simulated completion only.</p>}
       </form>}
     </>}
     {error && <ErrorNotice error={error} />}
