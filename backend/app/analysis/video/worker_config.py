@@ -27,6 +27,7 @@ class VideoWorkerSettings(BaseSettings):
     )
     mongodb_tls_ca_file: FilePath
     video_temp_dir: Path = BACKEND_DIR.parent / ".local" / "video-tmp"
+    video_shared_storage: bool = False
     video_max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=65536, le=50 * 1024 * 1024)
     video_max_duration_seconds: float = Field(default=60, ge=1, le=60)
     video_max_width: int = Field(default=1920, ge=16, le=1920)
@@ -50,7 +51,7 @@ class VideoWorkerSettings(BaseSettings):
     audio_ffprobe_path: FilePath | None = None
     audio_speech_variant: str = "small"
     audio_model_path: Path | None = None
-    audio_scratch_path: Path = BACKEND_DIR.parent / ".local" / "audio-work"
+    audio_scratch_path: Path = BACKEND_DIR.parent / ".local" / "video-tmp" / "audio-work"
     audio_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
     audio_max_seconds: int = Field(default=60, ge=1, le=60)
 

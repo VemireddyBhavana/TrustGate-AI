@@ -53,12 +53,13 @@ class Settings(BaseSettings):
     video_job_timeout_seconds: int = Field(default=120, ge=10, le=120)
     video_queue_seconds: int = Field(default=600, ge=60, le=1800)
     video_scan_limit: int = Field(default=8, ge=1, le=20)
-    video_temp_dir: Path = BACKEND_DIR.parent / '.local' / 'video-tmp'
+    video_temp_dir: Path = BACKEND_DIR.parent / ".local" / "video-tmp"
+    video_shared_storage: bool = False
     video_face_model_path: Path = (
-        BACKEND_DIR.parent / '.local' / 'video-models' / 'face_detection_yunet_2023mar.onnx'
+        BACKEND_DIR.parent / ".local" / "video-models" / "face_detection_yunet_2023mar.onnx"
     )
     video_deepfake_model_path: Path = (
-        BACKEND_DIR.parent / '.local' / 'video-models' / 'visual_deepfake.onnx'
+        BACKEND_DIR.parent / ".local" / "video-models" / "visual_deepfake.onnx"
     )
     enable_video_analysis: bool = False
     enable_deepfake_audio: bool = False

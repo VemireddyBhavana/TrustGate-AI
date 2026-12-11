@@ -1,5 +1,10 @@
 import asyncio
+import csv
 import hashlib
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -7,6 +12,7 @@ from starlette.requests import Request
 
 from app.analysis.video.deepfake_detection import evaluate_visual_model
 from app.analysis.video.frame_extraction import sample_timestamps
+from app.analysis.video.media import SAFE_PROTOCOLS, MediaToolError, ffprobe_path, run_media_command
 from app.analysis.video.metadata import extract_metadata
 from app.analysis.video.pipeline import run_video_pipeline
 from app.analysis.video.validation import VideoRejected, validate_probed_video
@@ -266,3 +272,75 @@ def test_video_pipeline_removes_extracted_audio_if_a_later_step_fails(tmp_path, 
     with pytest.raises(RuntimeError, match="synthetic failure"):
         run_video_pipeline(tmp_path / "upload.mp4", {}, 1, Settings(app_env="test"))
     assert not audio_file.exists()
+
+
+def _pid_is_running(pid: int) -> bool:
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+        tasklist = Path(system_root) / "System32" / "tasklist.exe" if system_root else None
+        if tasklist is not None and tasklist.is_file():
+            result = subprocess.run(
+                [str(tasklist), "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            return any(
+                len(row) > 1 and row[1] == str(pid)
+                for row in csv.reader(result.stdout.splitlines())
+            )
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.is_file():
+        try:
+            if proc_stat.read_text(encoding="ascii").split(") ", 1)[1].startswith("Z "):
+                return False
+        except (OSError, IndexError):
+            pass
+    return True
+
+
+def test_media_timeout_terminates_the_subprocess_tree(tmp_path):
+    child_pid_path = tmp_path / "child.pid"
+    child_code = "import time; time.sleep(60)"
+    parent_code = (
+        "import subprocess,sys,time;"
+        f"child=subprocess.Popen([sys.executable,'-c',{child_code!r}]);"
+        f"open({str(child_pid_path)!r},'w',encoding='ascii').write(str(child.pid));"
+        "time.sleep(60)"
+    )
+    with pytest.raises(MediaToolError) as error:
+        run_media_command(Path(sys.executable), ["-c", parent_code], timeout=1)
+    assert error.value.code == "media_timeout"
+    child_pid = int(child_pid_path.read_text(encoding="ascii"))
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and _pid_is_running(child_pid):
+        time.sleep(0.05)
+    assert not _pid_is_running(child_pid)
+
+
+def test_ffprobe_rejects_network_protocol_before_connecting():
+    probe = ffprobe_path(Settings(app_env="test"))
+    if probe is None:
+        pytest.skip("FFprobe is not configured in this environment.")
+    assert SAFE_PROTOCOLS == "file"
+    result = run_media_command(
+        probe,
+        [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            SAFE_PROTOCOLS,
+            "-i",
+            "http://127.0.0.1:9/unreachable",
+            "-show_format",
+        ],
+        timeout=5,
+    )
+    assert result.returncode != 0
+    assert b"whitelist" in result.stderr.lower()

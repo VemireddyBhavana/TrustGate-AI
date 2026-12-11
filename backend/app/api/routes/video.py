@@ -8,6 +8,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Header, Request, Response
 
 from app.analysis.video.media import ffmpeg_path, ffprobe_path
+from app.analysis.video.storage import ensure_video_directory
 from app.analysis.video.validation import ALLOWED_EXTENSIONS, VideoRejected, validate_upload_headers
 from app.analysis.video.worker import worker_is_available
 from app.api.dependencies import Owner, WritableOwner, correlation
@@ -84,16 +85,18 @@ async def submit(
     enqueued = False
     enqueue_started = False
     try:
-        settings.video_temp_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ensure_video_directory(settings.video_temp_dir, shared_group=settings.video_shared_storage)
         jobs_dir = settings.video_temp_dir / "jobs"
-        jobs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ensure_video_directory(jobs_dir, shared_group=settings.video_shared_storage)
         with TemporaryDirectory(
             prefix="trustgate-video-", dir=settings.video_temp_dir
         ) as directory:
+            ensure_video_directory(Path(directory), shared_group=settings.video_shared_storage)
             source = Path(directory) / "upload.video"
             filename, content_type, size, content_digest = await receive_video(
                 request, source, settings.video_max_upload_bytes
             )
+            source.chmod(0o660 if settings.video_shared_storage else 0o600)
             try:
                 safe_filename = validate_upload_headers(filename, content_type, size, settings)
             except VideoRejected as issue:
@@ -127,9 +130,7 @@ async def submit(
                         correlation=rid,
                     )
                 if reservation["status"] == "completed":
-                    existing = await messages.store.get_owned(
-                        owner, reservation.get("incident_id")
-                    )
+                    existing = await messages.store.get_owned(owner, reservation.get("incident_id"))
                     if existing is None:
                         raise ApiError(
                             409,
@@ -162,6 +163,7 @@ async def submit(
             target = jobs_dir / f"{reservation['_id']}{extension}"
             target.unlink(missing_ok=True)
             source.rename(target)
+            target.chmod(0o660 if settings.video_shared_storage else 0o600)
             enqueue_started = True
             try:
                 job = await messages.store.enqueue_video(
@@ -227,11 +229,33 @@ async def job_status(job_id: str, request: Request, owner: Owner, messages: Mess
     if job["status"] == "completed":
         incident = await messages.store.get_owned(owner, job.get("incident_id"))
         if incident is None:
-            raise ApiError(
-                404, "video_job_not_found", "Video job was not found.", correlation=rid
-            )
+            raise ApiError(404, "video_job_not_found", "Video job was not found.", correlation=rid)
         return {**job_summary(job), "incident": public_incident(*incident)}
     return job_summary(job)
+
+
+@router.post("/analysis/video/jobs/{job_id}/cancel")
+async def cancel_job(job_id: str, request: Request, owner: WritableOwner, messages: Messages):
+    rid = correlation(request)
+    await messages.auth.throttle(
+        "video_job_cancel",
+        "owner",
+        str(owner.user["_id"]),
+        messages.auth.settings.video_scan_limit,
+        rid,
+    )
+    identifier = parse_job_id(job_id, rid)
+    job = await messages.store.cancel_video(owner, identifier)
+    if job is None:
+        raise ApiError(404, "video_job_not_found", "Video job was not found.", correlation=rid)
+    if job.get("status") != "cancelled":
+        raise ApiError(
+            409,
+            "video_job_not_cancellable",
+            "Only a queued video job can be cancelled.",
+            correlation=rid,
+        )
+    return {"jobId": str(identifier), "status": "cancelled"}
 
 
 @router.post("/analysis/video/jobs/{job_id}/complete")
@@ -251,9 +275,7 @@ async def complete_job(job_id: str, request: Request, owner: WritableOwner, mess
     if job["status"] == "completed":
         incident = await messages.store.get_owned(owner, job.get("incident_id"))
         if incident is None:
-            raise ApiError(
-                404, "video_job_not_found", "Video job was not found.", correlation=rid
-            )
+            raise ApiError(404, "video_job_not_found", "Video job was not found.", correlation=rid)
         return public_incident(*incident)
     if job["status"] == "failed":
         raise ApiError(
@@ -304,7 +326,9 @@ async def availability(_owner: Owner, messages: Messages, request: Request):
     worker_available = current_worker(settings)
     enabled = settings.enable_video_analysis and worker_available
     return {
-        "status": "available" if enabled else "worker_unavailable"
+        "status": "available"
+        if enabled
+        else "worker_unavailable"
         if settings.enable_video_analysis
         else "configured_pipeline_disabled",
         "worker": "available" if worker_available else "unavailable",

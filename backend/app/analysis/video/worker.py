@@ -2,23 +2,23 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
-import shutil
 import time
 from contextlib import contextmanager
 from datetime import timedelta
-from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
-from anyio import to_thread
+import anyio
+from anyio import to_process
 from bson import ObjectId
 from pymongo import AsyncMongoClient, ReturnDocument
 from pymongo.errors import OperationFailure, PyMongoError
 
 from app.analysis.scanner import Scanner
+from app.analysis.video.cleanup import cleanup_media_files, expire_stale_jobs
 from app.analysis.video.media import MediaToolError
 from app.analysis.video.pipeline import run_video_pipeline
+from app.analysis.video.storage import ensure_video_directory
 from app.analysis.video.validation import VideoRejected, inspect_video_file
 from app.analysis.video.worker_config import VideoWorkerSettings
 from app.core.logging import logger
@@ -27,14 +27,11 @@ from app.services.audio_analysis import AudioAnalyzer
 
 SUPPORTED_EXTENSIONS = {".mp4", ".mov", ".webm", ".avi", ".mkv"}
 HEARTBEAT_STALE_SECONDS = 15
-ORPHAN_INPUT_AGE_SECONDS = 60
-TEMP_DIRECTORY_AGE_SECONDS = 3600
-JOB_FILENAME = re.compile(r"^[a-f0-9]{24}\.(?:mp4|mov|webm|avi|mkv)$")
 
 
 @contextmanager
-def exclusive_worker_lock(directory: Path):
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+def exclusive_worker_lock(directory: Path, *, shared_group: bool = False):
+    ensure_video_directory(directory, shared_group=shared_group)
     if directory.is_symlink():
         raise RuntimeError("Video worker storage is unavailable.")
     lock_path = directory / "worker.lock"
@@ -98,6 +95,53 @@ def worker_is_available(directory: Path, now: float | None = None) -> bool:
         return False
 
 
+def _process_video_upload(
+    source_text: str,
+    filename: str,
+    content_type: str,
+    size_bytes: int,
+    timeout_seconds: float,
+    settings_values: dict,
+) -> dict:
+    """Run all untrusted decoding in a cancellable child process without DB credentials."""
+    from types import SimpleNamespace
+
+    source = Path(source_text)
+    settings = SimpleNamespace(**settings_values)
+    deadline = time.monotonic() + timeout_seconds
+    try:
+        validated = inspect_video_file(
+            source,
+            settings,
+            filename=filename,
+            content_type=content_type,
+            deadline=deadline,
+        )
+        analyzer = None
+        if settings.enable_audio_analysis:
+            ensure_video_directory(
+                settings.audio_scratch_path, shared_group=settings.video_shared_storage
+            )
+            analyzer = AudioAnalyzer(settings, Scanner(settings.scam_model_path))
+        result = run_video_pipeline(
+            source,
+            validated.probe,
+            size_bytes,
+            settings,
+            analyzer,
+            deadline=deadline,
+        )
+        return {"status": "ready", "result": result}
+    except VideoRejected as issue:
+        return {"status": "failed", "error_code": issue.code}
+    except MediaToolError as issue:
+        return {"status": "failed", "error_code": issue.code}
+    except OSError:
+        return {"status": "failed", "error_code": "worker_storage_unavailable"}
+    except Exception:
+        return {"status": "failed", "error_code": "processing_failed"}
+
+
 class VideoJobWorker:
     """Consumes only video job records; its MongoDB user has no application-data access."""
 
@@ -111,8 +155,9 @@ class VideoJobWorker:
         self.jobs = jobs
         self.settings = settings
         prefix = jobs.name.removesuffix("video_worker_jobs")
-        self.queue_state = queue_state or jobs.database[f"{prefix}video_queue_state"]
-        self.analyzer = analyzer
+        self.queue_state = (
+            queue_state if queue_state is not None else jobs.database[f"{prefix}video_queue_state"]
+        )
         self.worker_id = uuid4().hex
         self.last_cleanup = 0.0
 
@@ -179,47 +224,32 @@ class VideoJobWorker:
         return await self._transaction(claim_job)
 
     async def expire_jobs(self) -> int:
-        instant = now_utc()
-        expired = await self.jobs.find(
-            {
-                "purge_at": {"$gt": instant},
-                "$or": [
-                    {"status": "queued", "queue_expires_at": {"$lte": instant}},
-                    {"status": "running", "lease_until": {"$lte": instant}},
-                ],
-            },
-            projection={"_id": 1, "extension": 1, "worker_id": 1, "status": 1},
-        ).to_list(length=20)
-        count = 0
-        for job in expired:
+        return await expire_stale_jobs(self.jobs, self.queue_state, self.settings.video_temp_dir)
 
-            async def expire(session):
-                update = await self.jobs.update_one(
-                    {
-                        "_id": job["_id"],
-                        "status": job["status"],
-                        **({"worker_id": job["worker_id"]} if job.get("worker_id") else {}),
-                    },
-                    {
-                        "$set": {
-                            "status": "failed",
-                            "error_code": "job_expired",
-                            "updated_at": instant,
-                        },
-                        "$unset": {"worker_id": "", "lease_until": "", "result": ""},
-                    },
-                    session=session,
-                )
-                if update.modified_count:
-                    if job["status"] == "queued":
-                        await self._decrement_queued(session)
-                    return True
-                return False
-
-            if await self._transaction(expire):
-                count += 1
-                self._remove_input(job)
-        return count
+    def _analysis_settings(self) -> dict:
+        fields = (
+            "video_max_upload_bytes",
+            "video_max_duration_seconds",
+            "video_max_width",
+            "video_max_height",
+            "video_max_sampled_frames",
+            "video_process_timeout_seconds",
+            "ffmpeg_path",
+            "ffprobe_path",
+            "video_face_model_path",
+            "video_deepfake_model_path",
+            "scam_model_path",
+            "enable_audio_analysis",
+            "audio_ffmpeg_path",
+            "audio_ffprobe_path",
+            "audio_speech_variant",
+            "audio_model_path",
+            "audio_scratch_path",
+            "audio_max_bytes",
+            "audio_max_seconds",
+            "video_shared_storage",
+        )
+        return {field: getattr(self.settings, field) for field in fields}
 
     async def process_one(self) -> bool:
         await self.expire_jobs()
@@ -229,51 +259,46 @@ class VideoJobWorker:
         job = await self.claim()
         if job is None:
             return False
-        source = None
         try:
             source = input_path(self.settings, job)
             if source.stat().st_size != job["size_bytes"]:
-                raise VideoRejected("unreadable_video", "The uploaded video changed in storage.")
+                raise OSError("Video job input size does not match the admitted upload.")
             remaining = (job["deadline_at"] - now_utc()).total_seconds()
             if remaining <= 0:
-                raise MediaToolError("media_timeout", "Video processing exceeded the time limit.")
-            deadline = time.monotonic() + remaining
-            validated = await to_thread.run_sync(
-                partial(
-                    inspect_video_file,
-                    source,
-                    self.settings,
-                    filename=f"upload{job['extension']}",
-                    content_type=job["content_type"],
-                    deadline=deadline,
-                )
-            )
-            result = await to_thread.run_sync(
-                partial(
-                    run_video_pipeline,
-                    source,
-                    validated.probe,
-                    job["size_bytes"],
-                    self.settings,
-                    self.analyzer,
-                    deadline=deadline,
-                )
-            )
-            instant = now_utc()
+                await self._fail(job, "media_timeout")
+                return True
+            try:
+                with anyio.fail_after(remaining):
+                    outcome = await to_process.run_sync(
+                        _process_video_upload,
+                        str(source),
+                        f"upload{job['extension']}",
+                        job["content_type"],
+                        job["size_bytes"],
+                        remaining,
+                        self._analysis_settings(),
+                        cancellable=True,
+                    )
+            except TimeoutError:
+                await self._fail(job, "media_timeout")
+                return True
+            if outcome.get("status") != "ready" or not isinstance(outcome.get("result"), dict):
+                await self._fail(job, outcome.get("error_code", "processing_failed"))
+                return True
             saved = await self.jobs.update_one(
                 {"_id": job["_id"], "status": "running", "worker_id": self.worker_id},
                 {
-                    "$set": {"status": "ready", "result": result, "updated_at": instant},
+                    "$set": {
+                        "status": "ready",
+                        "result": outcome["result"],
+                        "updated_at": now_utc(),
+                    },
                     "$unset": {"worker_id": "", "lease_until": ""},
                 },
             )
             if saved.modified_count:
                 self._remove_input(job)
             return True
-        except VideoRejected as issue:
-            await self._fail(job, issue.code)
-        except MediaToolError as issue:
-            await self._fail(job, issue.code)
         except OSError:
             await self._fail(job, "worker_storage_unavailable")
         except (PyMongoError, OperationFailure):
@@ -285,40 +310,11 @@ class VideoJobWorker:
         return True
 
     async def cleanup_orphans(self) -> None:
-        root = self.settings.video_temp_dir
-        jobs_dir = root / "jobs"
-        instant = time.time()
-        if jobs_dir.is_dir() and not jobs_dir.is_symlink():
-            for path in jobs_dir.iterdir():
-                if (
-                    path.is_symlink()
-                    or not path.is_file()
-                    or JOB_FILENAME.fullmatch(path.name) is None
-                ):
-                    continue
-                try:
-                    if instant - path.stat().st_mtime < ORPHAN_INPUT_AGE_SECONDS:
-                        continue
-                    job_id = ObjectId(path.name[:24])
-                    job = await self.jobs.find_one({"_id": job_id}, projection={"status": 1})
-                    if job is None or job.get("status") in {"ready", "failed", "completed"}:
-                        path.unlink(missing_ok=True)
-                except OSError:
-                    logger.warning("video_job_input_cleanup_failed")
-        if not root.is_dir() or root.is_symlink():
-            return
-        for path in root.iterdir():
-            if (
-                path.is_symlink()
-                or not path.is_dir()
-                or not path.name.startswith("trustgate-video-")
-            ):
-                continue
-            try:
-                if instant - path.stat().st_mtime >= TEMP_DIRECTORY_AGE_SECONDS:
-                    shutil.rmtree(path)
-            except OSError:
-                logger.warning("video_upload_cleanup_failed")
+        await cleanup_media_files(
+            self.jobs,
+            self.settings.video_temp_dir,
+            self.settings.audio_scratch_path,
+        )
 
     async def _fail(self, job: dict, error_code: str) -> None:
         allowed = {
@@ -353,14 +349,17 @@ class VideoJobWorker:
     async def heartbeat(self) -> None:
         await self.jobs.database.command("ping")
         directory = self.settings.video_temp_dir
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ensure_video_directory(directory, shared_group=self.settings.video_shared_storage)
         target = directory / "worker.heartbeat"
         temporary = directory / f".heartbeat-{self.worker_id}.tmp"
         temporary.write_text(self.worker_id, encoding="ascii")
         temporary.replace(target)
 
     async def run(self) -> None:
-        with exclusive_worker_lock(self.settings.video_temp_dir):
+        with exclusive_worker_lock(
+            self.settings.video_temp_dir,
+            shared_group=self.settings.video_shared_storage,
+        ):
             heartbeat_task = asyncio.create_task(self._heartbeat_loop())
             try:
                 while True:
@@ -394,11 +393,11 @@ class VideoJobWorker:
 
 async def serve() -> None:
     settings = VideoWorkerSettings()
+    mongo_uri = settings.mongodb_uri.get_secret_value()
     retained_environment = {
         key: value
         for key, value in os.environ.items()
         if key in {"SystemRoot", "WINDIR", "PATH", "TEMP", "TMP"}
-        or key.startswith("TRUSTGATE_VIDEO_WORKER_")
     }
     os.environ.clear()
     os.environ.update(retained_environment)
@@ -410,7 +409,7 @@ async def serve() -> None:
         "tlsCAFile": str(settings.mongodb_tls_ca_file),
         "tz_aware": True,
     }
-    client = AsyncMongoClient(settings.mongodb_uri.get_secret_value(), **options)
+    client = AsyncMongoClient(mongo_uri, **options)
     try:
         database = client[settings.mongodb_database]
         jobs = database["video_worker_jobs"]
@@ -425,10 +424,8 @@ async def serve() -> None:
                     raise
             else:
                 raise RuntimeError(f"The video worker user can read {restricted_collection}.")
-        settings.video_temp_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        scanner = Scanner(settings.scam_model_path)
-        analyzer = AudioAnalyzer(settings, scanner)
-        await VideoJobWorker(jobs, settings, analyzer, queue_state=queue_state).run()
+        ensure_video_directory(settings.video_temp_dir, shared_group=settings.video_shared_storage)
+        await VideoJobWorker(jobs, settings, queue_state=queue_state).run()
     finally:
         await client.close()
 

@@ -81,6 +81,8 @@ export function VideoScannerPage() {
   const [error, setError] = useState(null)
   const [pending, setPending] = useState(false)
   const [processingStatus, setProcessingStatus] = useState('')
+  const [activeJob, setActiveJob] = useState(null)
+  const [notice, setNotice] = useState('')
   const [consent, setConsent] = useState(false)
   const inFlight = useRef(false)
   const idempotencyKey = useRef(null)
@@ -101,6 +103,7 @@ export function VideoScannerPage() {
     inFlight.current = true
     setPending(true)
     setError(null)
+    setNotice('')
     setIncident(null)
     setProcessingStatus('Uploading video')
     const form = new FormData()
@@ -122,11 +125,18 @@ export function VideoScannerPage() {
       }
       const jobId = submission.jobId
       if (!jobId) throw new Error('The video job response was incomplete.')
+      setActiveJob({ jobId, status: 'queued' })
       for (;;) {
         const job = await protectedRequest(`/analysis/video/jobs/${encodeURIComponent(jobId)}`)
-        setProcessingStatus(job.status === 'queued' ? 'Video analysis is queued' : job.status === 'running' ? 'Video analysis is processing' : 'Video analysis is ready')
+        setActiveJob({ jobId, status: job.status })
+        setProcessingStatus(job.status === 'queued' ? 'Video analysis is queued' : job.status === 'running' ? 'Video analysis is processing' : job.status === 'cancelled' ? 'Video analysis was cancelled' : 'Video analysis is ready')
         if (job.status === 'completed' && job.incident) {
           setIncident(job.incident)
+          idempotencyKey.current = null
+          return
+        }
+        if (job.status === 'cancelled') {
+          setNotice('Queued video analysis was cancelled.')
           idempotencyKey.current = null
           return
         }
@@ -150,6 +160,7 @@ export function VideoScannerPage() {
     } catch (issue) {
       setError(issue)
     } finally {
+      setActiveJob(null)
       inFlight.current = false
       setPending(false)
       setProcessingStatus('')
@@ -175,8 +186,17 @@ export function VideoScannerPage() {
             {pending ? 'Analyzing…' : 'Analyze video'}
           </button>
           {pending && <p role="status">{processingStatus}</p>}
+          {pending && activeJob?.status === 'queued' && <button type="button" className="retry-button"
+            onClick={async () => {
+              try {
+                await protectedRequest('/analysis/video/jobs/' + encodeURIComponent(activeJob.jobId) + '/cancel', { method: 'POST' })
+              } catch (issue) {
+                setError(issue)
+              }
+            }}>Cancel queued analysis</button>}
         </form>
         {error && <p className="account-error" role="alert">{feedback(error)}</p>}
+        {notice && <p className="account-help" role="status">{notice}</p>}
       </section>
       {incident && <div aria-live="polite"><VideoResult incident={incident} /></div>}
     </>

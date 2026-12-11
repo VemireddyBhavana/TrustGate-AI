@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import uuid4
 
-from app.analysis.video.media import MediaToolError, ffmpeg_path, run_media_command
+from app.analysis.video.media import SAFE_PROTOCOLS, MediaToolError, ffmpeg_path, run_media_command
 from app.analysis.video.validation import audio_streams
 from app.core.config import Settings
 
@@ -31,7 +31,7 @@ def extract_audio(
                 "-loglevel",
                 "error",
                 "-protocol_whitelist",
-                "file,data",
+                SAFE_PROTOCOLS,
                 "-i",
                 str(source),
                 "-vn",

@@ -89,3 +89,40 @@ test('video submission polls the durable job and persists the result through own
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/analysis/video/jobs/65aa4d4f4f4f4f4f4f4f4f4f'))).toBe(true)
   expect(fetch.mock.calls.some(([url, options]) => url.endsWith('/complete') && options.method === 'POST')).toBe(true)
 })
+
+
+test('queued video jobs can be cancelled from the status view', async () => {
+  let cancelled = false
+  const jobId = '65aa4d4f4f4f4f4f4f4f4f4f'
+  const fetch = vi.fn((url, options = {}) => {
+    if (url.endsWith('/users/me')) return Promise.resolve(reply(200, { displayName: 'Fixture owner' }))
+    if (url.endsWith('/analysis/video/availability')) return Promise.resolve(reply(200, {
+      status: 'available', worker: 'available', metadata: 'available', frameExtraction: 'available',
+      faceDetection: 'haar_fallback_available', audioExtraction: 'available',
+      speechAnalysis: 'unavailable', visualModel: 'unavailable',
+    }))
+    if (url.endsWith('/analysis/video') && options.method === 'POST') {
+      return Promise.resolve(reply(202, { jobId, status: 'queued' }))
+    }
+    if (url.endsWith('/analysis/video/jobs/' + jobId + '/cancel') && options.method === 'POST') {
+      cancelled = true
+      return Promise.resolve(reply(200, { jobId, status: 'cancelled' }))
+    }
+    if (url.endsWith('/analysis/video/jobs/' + jobId)) {
+      return Promise.resolve(reply(200, { jobId, status: cancelled ? 'cancelled' : 'queued' }))
+    }
+    return Promise.resolve(reply(503, {}))
+  })
+  vi.stubGlobal('fetch', fetch)
+  vi.spyOn(document, 'cookie', 'get').mockReturnValue('__Host-tg-csrf=test-token')
+  render(<MemoryRouter initialEntries={['/video']}><App /></MemoryRouter>)
+
+  const file = new File([new Uint8Array([0, 1, 2])], 'sample.mp4', { type: 'video/mp4' })
+  fireEvent.change(await screen.findByLabelText('Video file'), { target: { files: [file] } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /permission to submit and analyze this recording/i }))
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze video' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel queued analysis' }))
+
+  expect(await screen.findByText('Queued video analysis was cancelled.')).toBeTruthy()
+  expect(fetch.mock.calls.some(([url, options]) => url.endsWith('/cancel') && options.method === 'POST')).toBe(true)
+})

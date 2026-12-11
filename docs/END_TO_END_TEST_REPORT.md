@@ -1,33 +1,48 @@
 # Phase 10 end-to-end and regression test report
 
-Run date: 2026-12-11 (Asia/Kolkata). Python 3.12.13, Node 24.23.0, authenticated TLS MongoDB replica set on the dedicated Phase 10 database, FFmpeg/FFprobe 9.1. No live provider credentials or payment rails were used.
+Run date: 2026-12-11 (Asia/Kolkata). Tested on Windows with Python 3.12.13, Node 24.23.0, local FFmpeg/FFprobe 9.1, and the authenticated TLS MongoDB replica set on the dedicated Phase 10 database. Tests used generated synthetic media and test accounts. No live payment rail or provider operation was used.
 
 ## Results
 
 | Suite/check | Result |
 | --- | --- |
-| Backend without Mongo cases | 125 passed, 2 optional audio skips, 50 deselected. |
-| Dedicated MongoDB cases | 49 passed, 1 optional speech-model skip, 127 deselected. |
-| Combined backend | 174 passed, 3 skipped, 0 failed across the separate runs. |
-| Frontend Vitest | 67 passed across 13 files. |
-| Ruff / ESLint | Passed. |
-| Vite build | Passed; 3,306 modules transformed. Dashboard chunk 477.60 kB raw / 133.89 kB gzip. |
-| npm audit | 0 vulnerabilities. |
-| pip-audit | No known vulnerabilities across core, development, and optional audio requirements. |
-| `uv pip check` | All 59 installed packages compatible. |
-| Bandit | 19 low findings, 0 medium/high; findings reviewed as subprocess and token-field heuristics. |
-| `git diff --check` | Passed. |
+| Backend without MongoDB | 132 passed; 56 MongoDB tests deselected. |
+| Dedicated MongoDB suite | 55 passed; 1 optional speech-model case skipped; 132 non-Mongo tests deselected. |
+| Latest cancellation regression | 1 passed, 7 deselected. Added after the full MongoDB suite to verify that a foreign account receives 404 when cancelling another owner's queued video job. |
+| Frontend Vitest | 68 passed across 13 test files in a standalone Node 24.23.0 run. |
+| Ruff lint | Passed for backend application and tests; targeted formatting checks passed for changed Python files. |
+| Whole backend Ruff format check | 12 existing untouched files would be reformatted; those files were not changed. |
+| ESLint | Passed. |
+| Vite production build | Passed after the mobile layout correction; 3,306 modules transformed. |
+| npm audit | Zero vulnerabilities reported. |
+| pip-audit | No known vulnerabilities reported across core, development, and optional audio requirements. |
+| Bandit | 20 Low findings, 0 Medium/High; exit status 1. Reviewed findings are subprocess heuristics and credential-field/digest-key identifier strings. |
+| git diff --check | Passed for the tracked diff before final patch generation. |
 
-The non-Mongo test run disabled environment-file loading in that isolated test process because the sandbox denied access to the Phase 10 private Mongo environment file; the MongoDB suite ran via `scripts/dev.ps1 TestDatabase` against the named dedicated database. The normal Vite test/build attempts first hit sandbox write denials; approved reruns under Node 24 passed. One initial heartbeat-only rerun failed in an elevated temporary directory, then passed focused and in the full unit suite.
+An earlier frontend attempt overlapped the database suite and saw one dashboard asynchronous wait failure plus a worker timeout. The clean isolated rerun passed all 68 tests. The overlapping run is retained as a failed attempt and is not counted as passing evidence.
 
 ## Video workflow coverage
 
-Automated MongoDB/API scenarios verify consent, `202` job admission, queue status, worker claim/processing, queue counter decrement, authenticated owner finalization, exact replay, conflicting idempotency key rejection, foreign-owner denial, saved history, risk assessment and dashboard counts. A queue saturation test admits ten synthetic H.264 jobs and verifies the next upload returns `503 video_queue_full` without raising the queue counter. The local Mongo setup verifies the worker role can access worker jobs and queue state but cannot read owner job records or incidents.
+MongoDB/API tests cover consent, upload admission, the 202 queued response, status polling, queue count updates, worker claim and processing, authenticated owner finalization, exact idempotent replay, conflicting idempotency rejection, foreign-owner denial, history/risk/dashboard projection, and the ten-job waiting-queue cap. Saturation returns HTTP 503 without incrementing the queue counter. Concurrent admission was exercised against MongoDB. The local database setup checks that the worker database role can access worker job and queue collections but cannot read owner job records or incidents.
 
-The media test generates a short synthetic H.264 MP4 without audio. It does not verify speech extraction/transcription, deepfake model quality, adversarial decoder containment, OS sandboxing, a real worker CLI restart, concurrent admission stress, or independent cleanup while the worker is stopped. The optional speech model and authorized local WAV fixture are unavailable, so the relevant audio cases remain skipped.
+The final focused cancellation test also verified cross-account cancellation denial and successful cancellation by the owner. The full MongoDB suite ran before this last test-only addition; only the changed cancellation case was rerun afterward.
 
-## Pending browser and service evidence
+A generated video with a synthetic tone track was processed and its audio was extracted. The test confirmed that transcript availability is explicit rather than fabricated when no supported speech model is configured. A combined synthetic risk case used saved message and audio records, extracted video audio, and simulated financial/beneficiary evidence; the credential restriction remained in place and a saved risk JSON response excluded the raw generated WAV filename. The visual media result remained not_evaluated.
 
-Authenticated browser, mobile/tablet, keyboard-only, reduced-motion, dashboard values from a signed-in owner, JSON export, Print / Save as PDF, Unicode/INR glyph layout, and responsive visual checks remain pending. The local configured URL is `http://127.0.0.1:5173`; this run did not start the Phase 10 services, so no live page check is claimed.
+Cleanup coverage verifies expired queued jobs, stale leases, queue reconciliation, generated-file deletion, and preservation of active jobs and unrelated paths. It does not verify that the Kubernetes CronJob runs. A synthetic process parent/child test verifies Windows process-tree termination on timeout. A media probe test rejects a network URL through the file-only protocol allowlist.
 
-No live Resend acceptance/delivery, Gemini request, SMS/WhatsApp delivery, independent identity verification, or real payment was performed. Payments remain simulated. See [Phase 10 implementation report](PHASE_10_IMPLEMENTATION_REPORT.md) for the remaining OS-level worker security and acceptance gates.
+## Browser checks
+
+An isolated Chrome session loaded the public homepage and the /login route. At 390 px and 320 px viewport widths, the document width matched the viewport and the homepage hero remained within the viewport. The mobile menu opened, closed on Escape, and its Sign in link navigated to /login.
+
+No authenticated browser session was available. Signed-in dashboard workflows, authenticated media upload, keyboard-only walkthroughs, report download contents, and Print/Save as PDF visual and Unicode checks remain pending. The API was not started during this public layout check.
+
+## Security and model limitations
+
+The local Windows worker runs under the developer's account and is not an OS sandbox. No hard CPU, memory, or disk quotas, local egress enforcement, or multi-host coordination were verified. Kubernetes worker and cleanup manifests have static text checks, but were not built, deployed, or exercised; the database CIDR remains a placeholder, and the policy depends on a network-plugin-enforced NetworkPolicy.
+
+The video-with-audio test verifies extraction only. No authorized speech fixture or validated speech model was available, so transcription was unavailable. No visual deepfake or synthetic-voice model is configured; no model quality or confidence claim is made. Video remains disabled by default. Payments are simulated and no media outcome has payment authority.
+
+No live Resend acceptance or delivery, Gemini request, SMS/WhatsApp delivery, independent contact identity verification, or real payment was tested in this Phase 10 run.
+
+See the Phase 10 implementation report for the security gates and the Phase 11 deployment plan for the unexecuted deployment options.

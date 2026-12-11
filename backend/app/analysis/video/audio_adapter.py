@@ -5,6 +5,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 from app.analysis.audio.media import AudioFailure
+from app.analysis.video.storage import ensure_video_directory
 from app.core.config import Settings
 from app.schemas.audio import AnalysisOptions
 
@@ -26,6 +27,8 @@ def analyze_extracted_audio(extraction: dict, settings: Settings, analyzer=None)
         return {"status": "unavailable", **base, "reason": "audio_analysis_unavailable"}
     try:
         with TemporaryDirectory(prefix="video-audio-", dir=analyzer.workspace) as directory:
+            if getattr(settings, "video_shared_storage", False):
+                ensure_video_directory(Path(directory), shared_group=True)
             local = Path(directory) / "extracted.wav"
             copyfile(extraction["path"], local)
             result = analyzer.analyze_audio_file(local, AnalysisOptions())

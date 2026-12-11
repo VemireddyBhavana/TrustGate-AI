@@ -55,7 +55,7 @@ VIDEO_WORKER_JOB_SCHEMA = schema(
     {
         "_id": OID,
         "schema_version": INT,
-        "status": {"enum": ["queued", "running", "ready", "failed", "completed"]},
+        "status": {"enum": ["queued", "running", "ready", "failed", "cancelled", "completed"]},
         "extension": {"enum": [".mp4", ".mov", ".webm", ".avi", ".mkv"]},
         "content_type": {
             "enum": [
@@ -260,9 +260,7 @@ class MessageStore:
                 VIDEO_QUEUE_STATE_SCHEMA,
             )
             if await self.video_queue_state.find_one({"_id": "global"}) is None:
-                queued_count = await self.video_worker_jobs.count_documents(
-                    {"status": "queued"}
-                )
+                queued_count = await self.video_worker_jobs.count_documents({"status": "queued"})
                 try:
                     await self.video_queue_state.insert_one(
                         {"_id": "global", "schema_version": 1, "queued_count": queued_count}
@@ -428,9 +426,7 @@ class MessageStore:
         async def save(tx):
             if (
                 await self.auth.fence_account(identity.user, tx) is None
-                or await self.auth.live_session(
-                    identity.session["_id"], now_utc(), tx, owner=owner
-                )
+                or await self.auth.live_session(identity.session["_id"], now_utc(), tx, owner=owner)
                 is None
             ):
                 return False
@@ -459,11 +455,7 @@ class MessageStore:
             await self.video_worker_jobs.insert_one(worker_job, session=tx)
             updated = await self.video_uploads.update_one(
                 identity.owned({"_id": reservation_id, "status": "processing"}),
-                {
-                    "$set": {
-                        "expires_at": worker_job["queue_expires_at"] + timedelta(minutes=3)
-                    }
-                },
+                {"$set": {"expires_at": worker_job["queue_expires_at"] + timedelta(minutes=3)}},
                 session=tx,
             )
             if updated.modified_count != 1:
@@ -476,6 +468,48 @@ class MessageStore:
         if not outcome:
             return None
         return {**owner_job, **worker_job}
+
+    async def cancel_video(self, identity, job_id):
+        owner = identity.user["_id"]
+        instant = now_utc()
+
+        async def cancel(tx):
+            if (
+                await self.auth.fence_account(identity.user, tx) is None
+                or await self.auth.live_session(identity.session["_id"], instant, tx, owner=owner)
+                is None
+            ):
+                return None
+            visible = await self.video_jobs.find_one(
+                identity.owned({"_id": job_id, "purge_at": {"$gt": instant}}),
+                session=tx,
+            )
+            if visible is None:
+                return None
+            cancelled = await self.video_worker_jobs.find_one_and_update(
+                {"_id": job_id, "status": "queued"},
+                {
+                    "$set": {"status": "cancelled", "updated_at": instant},
+                    "$unset": {"worker_id": "", "lease_until": "", "result": ""},
+                },
+                return_document=ReturnDocument.AFTER,
+                session=tx,
+            )
+            if cancelled is not None:
+                updated = await self.video_queue_state.update_one(
+                    {"_id": "global", "queued_count": {"$gt": 0}},
+                    {"$inc": {"queued_count": -1}},
+                    session=tx,
+                )
+                if updated.modified_count != 1:
+                    raise RuntimeError("Video queue capacity state is inconsistent.")
+                return cancelled
+            return await self.video_worker_jobs.find_one(
+                {"_id": job_id, "purge_at": {"$gt": instant}},
+                session=tx,
+            )
+
+        return await self.auth.transaction(cancel)
 
     async def get_video_job(self, identity, job_id):
         owner_job = await self.video_jobs.find_one(

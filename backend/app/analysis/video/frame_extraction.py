@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.analysis.video.media import MediaToolError, ffmpeg_path, run_media_command
+from app.analysis.video.media import SAFE_PROTOCOLS, MediaToolError, ffmpeg_path, run_media_command
 from app.analysis.video.validation import parse_float
 from app.core.config import Settings
 
@@ -55,7 +55,7 @@ def extract_frames(
                 "-loglevel",
                 "error",
                 "-protocol_whitelist",
-                "file,data",
+                SAFE_PROTOCOLS,
                 "-ss",
                 f"{stamp:.4f}",
                 "-i",
