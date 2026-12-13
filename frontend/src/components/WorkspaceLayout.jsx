@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { Activity, AudioLines, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, LayoutDashboard, LogOut, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, UsersRound, Video, Wallet, X } from 'lucide-react'
+import { Activity, AudioLines, ChartNoAxesCombined, Video, ChevronDown, CircleHelp, ClipboardList, LayoutDashboard, LogOut, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, UsersRound, Wallet, X } from 'lucide-react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useOutletContext } from 'react-router-dom'
 import { Brand, ErrorState, LoadingState } from './ui.jsx'
 
@@ -10,10 +10,13 @@ const navigation = [
     { to: '/audio', label: 'Audio scanner', icon: AudioLines },
     { to: '/video', label: 'Video scanner', icon: Video },
     { to: '/financial', label: 'Financial assessment', icon: ChartNoAxesCombined },
+    { to: '/risk', label: 'Central risk assessment', icon: ShieldCheck },
     { to: '/ai-assistant', label: 'AI Security Assistant', icon: Sparkles },
   ] },
   { label: 'Financial security', items: [
     { to: '/beneficiaries', label: 'Beneficiaries', icon: UsersRound },
+    { to: '/contacts', label: 'Trusted contacts', icon: UsersRound },
+    { to: '/verifications', label: 'Independent verification', icon: ShieldCheck },
     { to: '/simulations', label: 'Simulated payments', icon: Wallet },
   ] },
   { label: 'Activity', items: [

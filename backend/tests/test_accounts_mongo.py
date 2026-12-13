@@ -2,16 +2,15 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from secrets import token_urlsafe
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
+from mongo_support import assert_mongo_test_target, cleanup_mongo_test_collections
 from pymongo.errors import WriteError
 
 from app.core.config import Settings
-from app.db.auth import VALIDATORS
 from app.main import create_app
 from app.security.tokens import ACCESS_COOKIE, CSRF_COOKIE, PREAUTH_COOKIE, REFRESH_COOKIE, now_utc
 
@@ -36,9 +35,7 @@ def live(monkeypatch):
         auth_browser_origins=[ORIGIN],
         cors_allowed_origins=[ORIGIN],
     )
-    assert config.mongodb_uri is not None and config.mongodb_database == "trustgate_ai_dev"
-    uri = urlsplit(config.mongodb_uri.get_secret_value())
-    assert uri.hostname in {"127.0.0.1", "localhost"} and uri.port == 27028
+    assert_mongo_test_target(config)
     prefix = f"_phase3_{uuid4().hex}_"
     app = create_app(config, auth_collection_prefix=prefix)
     with TestClient(app, base_url="https://testserver") as client:
@@ -48,8 +45,7 @@ def live(monkeypatch):
         finally:
 
             async def cleanup():
-                for name in VALIDATORS:
-                    await service.store.database.drop_collection(f"{prefix}{name}")
+                await cleanup_mongo_test_collections(service.store.database, prefix)
 
             client.portal.call(cleanup)
 

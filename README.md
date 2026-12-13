@@ -4,7 +4,6 @@
 
 **Stop Fraud Before Money Is Transferred.**
 
-TrustGate AI is an educational cybersecurity prototype for people deciding how to respond to suspicious financial requests. It explains signals such as urgency, secrecy, requests for credentials, and unfamiliar recipients, and demonstrates a simulated pause-and-review workflow.
 
 ## The problem
 
@@ -23,6 +22,10 @@ In a hypothetical case, a father receives a video call from someone who looks an
 The React interface will send requests to a FastAPI service. The service will enforce access, run a CPU-friendly text and financial analysis, store structured results in MongoDB, and control contact verification and simulated payment states. A restricted worker is planned for optional audio and video processing. The essential pause-and-verify path uses a separate demo inbox and works independently of media models and live notifications.
 
 The proposed stack is React and Vite, Tailwind CSS, React Router, Recharts, and a `fetch` wrapper. The backend uses Python, FastAPI, Uvicorn, Pydantic v2, MongoDB with PyMongo Async, signed JWT access tokens, and Argon2id. Pytest and optional Postman collections cover development checks. Optional media uses FFmpeg and a small multilingual Whisper model, with OpenCV, PyTorch, Transformers, or scikit-learn added where justified. Hosting and exact dependency versions are pending. [Architecture and compatibility review](docs/ARCHITECTURE.md)
+
+## Phase 9 trusted-contact demo
+
+Phase 9 adds owner-scoped contact enrollment, explicit consent, a separate synthetic inbox, one-time incident review links, and a final owner review for simulator records. Verification timelines come from retained owner-scoped audit events; minimized JSON and print-to-PDF reports use saved verification details. The demo inbox accepts only assigned `@demo.invalid` labels, keeps pending link material in process memory, and never contacts Resend. Optional live email mode requires separate authorization and delivery evidence; email channel access is not identity proof. Contact confirmation does not complete a payment; all completion remains a simulation state.
 
 ## Development status and roadmap
 
@@ -80,3 +83,10 @@ To enable model predictions, obtain the official UCI dataset, verify its checksu
 - A familiar face or voice and a trusted contact's confirmation each provide limited evidence. Real decisions require independent checks through known channels. If asked to share a password, OTP, or banking credential, stop and contact the institution using a channel you already trust.
 
 Start with the [cybersecurity learning guide](docs/CYBERSECURITY_BASICS.md), [requirements](docs/REQUIREMENTS.md), or [threat model](docs/THREAT_MODEL.md).
+
+## Phase 10 integration status
+
+The Phase 10 branch integrates consented video jobs with owner-scoped history, central risk assessment, dashboard counts, and reports. Upload admission returns `202`; a separate worker consumes a MongoDB-backed queue capped at ten waiting jobs. Owners can cancel queued jobs. Media processing uses a cancellable child process, fixed FFmpeg arguments, file-only protocol access, and process-tree termination on timeout. An independent cleanup command and Kubernetes worker/cleanup templates are included.
+TrustGate AI is an educational cybersecurity prototype for people deciding how to respond to suspicious financial requests. It explains signals such as urgency, secrecy, requests for credentials, and unfamiliar recipients, and demonstrates a simulated pause-and-review workflow.
+
+The Phase 10 integration checkpoint 18a74cf is on the feature branch. The finalization hardening was committed as e447e7a and pushed to origin/feature/phase-10-product-integration. Phase 10 remains partial: the Windows worker is not an OS sandbox, the Kubernetes image/network/storage templates have not been built or applied, and CPU/memory/disk enforcement plus CNI egress rules remain unverified. Keep video disabled by default. No validated visual deepfake or synthetic-voice model is configured. See the [Phase 10 report](docs/PHASE_10_IMPLEMENTATION_REPORT.md), [multimodal guide](docs/MULTIMODAL_INTEGRATION_GUIDE.md), and [test report](docs/END_TO_END_TEST_REPORT.md).

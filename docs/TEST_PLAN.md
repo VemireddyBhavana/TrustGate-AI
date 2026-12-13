@@ -1,6 +1,16 @@
 # Test plan
 
+## Phase 8 central policy verification
+
+Exercise deterministic categories, related warning deduplication, model abstention, checked negative evidence, malformed inputs, concurrent replays, foreign reads and writes, beneficiary versions and exact paise binding. Run the live MongoDB cases against named scratch collections, with both external providers off. Verify the browser workflow with real saved message and audio inference, owner payments, history, dashboard, JSON and PDF export, session isolation, restart persistence, and mobile and reduced-motion behavior. Record provider mocks separately from live provider evidence. [Phase 8 implementation report](PHASE_8_IMPLEMENTATION_REPORT.md)
+
 The Phase 1–6 local browser regression covers empty and populated owner dashboards, synthetic browser microphone capture, output generated from stored analysis, simulator cancellation, cross-owner denials and persistence following an isolated API restart. Provider mocks and live provider verification are tracked independently. [Phase 1–6 verification report](PHASE_1_TO_6_FINAL_REPORT.md)
+
+## Phase 9 verification evidence
+
+The Phase 9 MongoDB cases use synthetic owners and the authenticated local transaction-capable replica set. They cover consent and cooling-off, expiry, one-time replay protection, owner scope, event persistence, contact lifecycle, concurrent outcomes, and binding the exact saved financial/simulator snapshot to an independent response. A changed snapshot must omit financial details and cannot authorize review. Frontend coverage checks the persisted timeline view, minimized JSON download, print action, and enrollment reports where financial context is not applicable.
+
+The automated checks do not prove that a live Resend message was accepted, delivered, or arrived in a mailbox, nor that an email recipient is independent or has a verified legal identity. Record those only from authorized evidence and keep demo inbox results labeled synthetic. A complete authenticated Chrome walkthrough requires a synthetic local account session; never put its credentials in test evidence or chat. The run-by-run outcomes and any blocked manual checks are recorded in [PROGRESS.md](PROGRESS.md) and [the Phase 9 report](PHASE_9_IMPLEMENTATION_REPORT.md).
 
 ## Phase 4 text analysis verification
 
@@ -52,7 +62,7 @@ Targets below are expected behaviors to verify during implementation. For negati
 
 | Scenario | Expected workflow |
 | --- | --- |
-| Family emergency pressure | Text contains urgency, secrecy and a ₹50,000 request to an unfamiliar simulated beneficiary. The transaction pauses. An already eligible contact confirms exact details in the separate demo inbox. State reaches `ready_for_review`. The owner reauthenticates and separately chooses to complete. Check both actor events and the final simulated state. |
+| Family emergency pressure | Text contains urgency, secrecy and a Rs 50,000 request to an unfamiliar simulated beneficiary. The transaction pauses. An already eligible contact confirms exact details in the separate demo inbox. The simulation remains paused until the owner reauthenticates and separately chooses completion. Check both actor events and the final simulated state. |
 | Contact denies or does not respond | Repeat with independent fixtures. Denial immediately preserves a hold. Advancing the clock beyond expiry also preserves restriction before cleanup. Owner completion fails for both, while cancellation is available. |
 | Credential disclosure | Example message requests an OTP alongside a transfer. Explain why sharing a code is unsafe. Review results without displaying the code. Transaction creation is blocked. |
 | Insufficient evidence | Use an unsupported language, unavailable optional model, or absent financial history. See a clear reason and a path to text/independent checks. A paused simulation remains restricted without eligible verification. |
@@ -66,3 +76,7 @@ Record phase, build and environment, tool and artifact versions, test or corpus 
 ## Phase 5 test scope
 
 Run `dev.ps1 TestBackend`, `TestDatabase`, and `TestFrontend` from the project root. The unit tests cover exact paise, schema boundaries, half-paise medians, unsupported evidence, localized destination phrases, and changed snapshots. The integration suite uses the authenticated TLS workspace replica set and isolated `_phase5_` collections. It verifies beneficiary state and versions, owned source links, actual scanner outcomes, repeats, concurrent submissions and cancellation, stored snapshots, history, owner scoping, and rollback when audit storage fails. Historical fixtures are explicitly marked and confined to that suite. The browser test uses synthetic owners with genuine empty states and verifies persistence, session security, HTTP 503 during database outage, and restoration. [Financial challenge results](financial-challenge-results.json)
+
+## Phase 10 integration evidence
+
+The current Phase 10 recheck used the dedicated TLS replica set and `trustgate_ai_phase10_dev`. The non-Mongo backend run selected 127 tests: 125 passed, 2 optional audio tests skipped, and 50 MongoDB tests deselected. The MongoDB run selected 50 tests: 49 passed, 1 optional speech-model case skipped, and 127 non-Mongo tests deselected. The video scenarios check `202` admission, queue saturation at ten, worker queue accounting, explicit consent, owner scope, metadata/frame persistence, no-audio status, replay conflict, saved risk/dashboard projections and truthful `not_evaluated` visual output. They do not exercise a video speech track or OS-level decoder containment. Frontend Vitest passed 67 tests; ESLint, Ruff, production build, npm audit and pip-audit passed. The full current evidence and environment notes are in [the end-to-end report](END_TO_END_TEST_REPORT.md). Authenticated browser, mobile, keyboard, JSON/PDF visual checks and OS-level media containment remain pending.

@@ -2,12 +2,12 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from secrets import token_urlsafe
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
+from mongo_support import assert_mongo_test_target, cleanup_mongo_test_collections
 from pymongo.errors import OperationFailure
 from test_accounts_mongo import PASS, ROOT, CapturingEmail, setup_account, write
 from test_messages_mongo import CHALLENGE, submit
@@ -15,9 +15,7 @@ from test_messages_mongo import CHALLENGE, submit
 from app.analysis.financial import canonical_digest, snapshot_digest
 from app.analysis.scanner import Scanner
 from app.core.config import Settings
-from app.db.auth import VALIDATORS
-from app.db.financial import FINANCIAL_VALIDATORS, financial_now
-from app.db.messages import MESSAGE_VALIDATORS
+from app.db.financial import financial_now
 from app.main import create_app
 
 pytestmark = pytest.mark.mongodb
@@ -41,9 +39,7 @@ def finance():
         auth_digest_secret=token_urlsafe(48),
         finance_write_limit=60,
     )
-    assert config.mongodb_uri is not None and config.mongodb_database == "trustgate_ai_dev"
-    uri = urlsplit(config.mongodb_uri.get_secret_value())
-    assert uri.hostname in {"127.0.0.1", "localhost"} and uri.port == 27028
+    assert_mongo_test_target(config)
     prefix = f"_phase5_{uuid4().hex}_"
     app = create_app(config, auth_collection_prefix=prefix)
     with TestClient(app, base_url="https://testserver") as client:
@@ -53,8 +49,7 @@ def finance():
         finally:
 
             async def cleanup():
-                for name in (*FINANCIAL_VALIDATORS, *MESSAGE_VALIDATORS, *VALIDATORS):
-                    await store.auth.database.drop_collection(f"{prefix}{name}")
+                await cleanup_mongo_test_collections(store.auth.database, prefix)
 
             client.portal.call(cleanup)
 
@@ -148,9 +143,7 @@ def test_suspicious_assessment_email_alert_requires_verified_opt_in(finance):
     service = client.app.state.financial_service
     email = CapturingEmail()
     service.auth.email = email
-    user = client.portal.call(
-        store.auth.users.find_one, {"email_normalized": "alerts@example.com"}
-    )
+    user = client.portal.call(store.auth.users.find_one, {"email_normalized": "alerts@example.com"})
     client.portal.call(
         store.auth.users.update_one,
         {"_id": user["_id"]},
@@ -315,7 +308,7 @@ def test_duplicate_replay_cancel_pagination_and_snapshot_integrity(finance):
     saved(request(client, "POST", "/auth/reauthenticate", payload={"password": PASS}), 200)
     assert (
         request(client, "POST", review, payload=payload | {"decision": "complete"}).status_code
-        == 422
+        == 409
     )
     with ThreadPoolExecutor(max_workers=2) as pool:
         statuses = list(

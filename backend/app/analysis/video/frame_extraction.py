@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.analysis.video.media import MediaToolError, ffmpeg_path, run_media_command
+from app.analysis.video.media import SAFE_PROTOCOLS, MediaToolError, ffmpeg_path, run_media_command
 from app.analysis.video.validation import parse_float
 from app.core.config import Settings
 
@@ -36,7 +36,9 @@ def _decode_png(data: bytes):
     return frame
 
 
-def extract_frames(source: Path, duration: float, settings: Settings) -> dict:
+def extract_frames(
+    source: Path, duration: float, settings: Settings, *, deadline: float | None = None
+) -> dict:
     tool = ffmpeg_path(settings)
     if tool is None:
         raise MediaToolError("media_tools_unavailable", "Video processing tools are unavailable.")
@@ -53,7 +55,7 @@ def extract_frames(source: Path, duration: float, settings: Settings) -> dict:
                 "-loglevel",
                 "error",
                 "-protocol_whitelist",
-                "file,crypto,data",
+                SAFE_PROTOCOLS,
                 "-ss",
                 f"{stamp:.4f}",
                 "-i",
@@ -67,6 +69,7 @@ def extract_frames(source: Path, duration: float, settings: Settings) -> dict:
                 "pipe:1",
             ],
             min(settings.video_process_timeout_seconds, 20),
+            deadline=deadline,
         )
         if completed.returncode != 0 or not completed.stdout:
             failures += 1

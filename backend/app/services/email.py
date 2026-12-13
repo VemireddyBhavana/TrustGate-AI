@@ -1,5 +1,6 @@
 import html
 from asyncio import timeout
+from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import quote
 
@@ -11,6 +12,12 @@ from app.core.config import Settings
 from app.core.logging import logger
 
 DeliveryStatus = Literal["accepted", "unavailable", "failed"]
+
+
+@dataclass(frozen=True)
+class DeliveryReceipt:
+    status: DeliveryStatus
+    provider_message_id: str | None = None
 
 
 class ResendEmailService:
@@ -128,7 +135,154 @@ class ResendEmailService:
             correlation,
         )
 
-    async def _send(
+    async def send_contact_invitation(
+        self,
+        recipient: str,
+        display_name: str,
+        link: str,
+        expires_at: str,
+        key: str,
+        correlation: str,
+    ) -> DeliveryReceipt:
+        name = html.escape(display_name)
+        safe_link = html.escape(link, quote=True)
+        return await self._send_receipt(
+            recipient,
+            "TrustGate AI contact consent invitation",
+            f"Hello {display_name},\n\n"
+            "You were invited to explicitly consent to act as a trusted contact. "
+            "This demo checks one simulated request and never authorizes a real transfer. "
+            f"Review the invitation: {link}\n\nIt expires at {expires_at}.",
+            f"<p>Hello {name},</p><p>You were invited to explicitly consent to act as a trusted "
+            "contact. This demo checks one simulated request and never authorizes a real "
+            "transfer.</p>"
+            f'<p><a href="{safe_link}">Review invitation</a></p>'
+            f"<p>The invitation expires at {html.escape(expires_at)}. If you did not expect this, "
+            "ignore it; no contact status changes unless you consent.</p>",
+            key,
+            correlation,
+        )
+
+    async def send_contact_request(
+        self,
+        recipient: str,
+        display_name: str,
+        link: str,
+        expires_at: str,
+        key: str,
+        correlation: str,
+    ) -> DeliveryReceipt:
+        name = html.escape(display_name)
+        safe_link = html.escape(link, quote=True)
+        return await self._send_receipt(
+            recipient,
+            "TrustGate AI simulated request review",
+            f"Hello {display_name},\n\nA request is waiting for your independent review. "
+            "It relates only to a simulated payment; no real transfer will be made. "
+            f"Review the request: {link}\n\nIt expires at {expires_at}.",
+            f"<p>Hello {name},</p><p>A request is waiting for your independent review. It relates "
+            "only to a simulated payment; no real transfer will be made.</p>"
+            f'<p><a href="{safe_link}">Review request</a></p>'
+            f"<p>This link expires at {html.escape(expires_at)}. "
+            "Confirming or denying only records "
+            "your advisory response.</p>",
+            key,
+            correlation,
+        )
+
+    async def send_contact_notice(
+        self,
+        recipient: str,
+        display_name: str,
+        event: Literal[
+            "consent_accepted",
+            "consent_declined",
+            "request_confirmed",
+            "request_denied",
+            "contact_revoked",
+            "request_cancelled",
+            "contact_changed",
+        ],
+        key: str,
+        correlation: str,
+    ) -> DeliveryReceipt:
+        actions = {
+            "consent_accepted": (
+                "Your consent was recorded. The 24-hour cooling period has started."
+            ),
+            "consent_declined": "You declined the invitation. No contact status was activated.",
+            "request_confirmed": (
+                "Your advisory response was recorded. The owner must still review the simulation."
+            ),
+            "request_denied": (
+                "Your denial was recorded. The simulated request remains restricted."
+            ),
+            "contact_revoked": (
+                "Your trusted-contact enrollment was revoked; pending links are invalid."
+            ),
+            "request_cancelled": "The simulated request was cancelled; its review link is invalid.",
+            "contact_changed": (
+                "The trusted-contact enrollment was changed; pending links are invalid."
+            ),
+        }
+        name = html.escape(display_name)
+        action = actions[event]
+        return await self._send_receipt(
+            recipient,
+            "TrustGate AI contact update",
+            f"Hello {display_name},\n\n{action} No real payment was made.",
+            f"<p>Hello {name},</p><p>{html.escape(action)} No real payment was made.</p>",
+            key,
+            correlation,
+        )
+
+    async def send_account_notice(
+        self,
+        recipient: str,
+        contact_name: str,
+        event: Literal[
+            "consent_accepted",
+            "consent_declined",
+            "request_confirmed",
+            "request_denied",
+            "contact_revoked",
+            "request_cancelled",
+            "contact_changed",
+        ],
+        key: str,
+        correlation: str,
+    ) -> DeliveryReceipt:
+        name = html.escape(contact_name)
+        actions = {
+            "consent_accepted": (
+                f"{name} accepted the invitation. The 24-hour cooling period has started."
+            ),
+            "consent_declined": f"{name} declined the invitation. The contact was not activated.",
+            "request_confirmed": (
+                f"{name} confirmed a simulated request. "
+                "It remains paused until your separate review."
+            ),
+            "request_denied": f"{name} denied a simulated request. It remains restricted.",
+            "contact_revoked": f"The trusted-contact enrollment for {name} was revoked.",
+            "request_cancelled": (
+                f"The simulated request reviewed by {name} was cancelled; its link is invalid."
+            ),
+            "contact_changed": (
+                f"The trusted-contact enrollment for {name} changed; "
+                "pending links were invalidated."
+            ),
+        }
+        action = actions[event]
+        return await self._send_receipt(
+            recipient,
+            "TrustGate AI security update",
+            f"{action} No real payment was made.",
+            f"<p>{action}</p><p>No real payment was made.</p>",
+            key,
+            correlation,
+        )
+
+    async def _send_receipt(
         self,
         recipient: str,
         subject: str,
@@ -136,14 +290,13 @@ class ResendEmailService:
         body: str,
         key: str,
         correlation: str,
-    ) -> DeliveryStatus:
+    ) -> DeliveryReceipt:
         if not self.configured:
-            logger.info("email_provider_unavailable", extra={"correlation_id": correlation})
-            return "unavailable"
+            return DeliveryReceipt("unavailable")
         api_key = self.settings.resend_api_key
         sender = self.settings.resend_from_address
         if api_key is None or sender is None:
-            return "unavailable"
+            return DeliveryReceipt("unavailable")
         resend.api_key = api_key.get_secret_value()
         try:
             async with timeout(10):
@@ -159,10 +312,25 @@ class ResendEmailService:
                 )
         except (NoContentError, ResendError, httpx.HTTPError, TimeoutError):
             logger.warning("email_provider_request_failed", extra={"correlation_id": correlation})
-            return "failed"
+            return DeliveryReceipt("failed")
         email_id = result.get("id") if isinstance(result, dict) else getattr(result, "id", None)
         if not email_id:
             logger.warning("email_provider_response_invalid", extra={"correlation_id": correlation})
-            return "failed"
+            return DeliveryReceipt("failed")
         logger.info("email_provider_accepted", extra={"correlation_id": correlation})
-        return "accepted"
+        return DeliveryReceipt("accepted", str(email_id))
+
+    async def _send(
+        self,
+        recipient: str,
+        subject: str,
+        text: str,
+        body: str,
+        key: str,
+        correlation: str,
+    ) -> DeliveryStatus:
+        if not self.configured:
+            logger.info("email_provider_unavailable", extra={"correlation_id": correlation})
+        return (
+            await self._send_receipt(recipient, subject, text, body, key, correlation)
+        ).status

@@ -18,6 +18,8 @@ export function VideoResult({ incident }) {
   const metadata = analysis.metadata
   const visual = analysis.visualAnalysis
   const audio = analysis.audio
+  const speech = audio.analysis?.transcription
+  const textAnalysis = audio.analysis?.textAnalysis
   return (
     <article className="account-panel scan-result" aria-label="Video analysis result">
       <header>
@@ -48,7 +50,11 @@ export function VideoResult({ incident }) {
         <h3>Audio track</h3>
         <p>{audio.extractionStatus === 'no_audio_track' ? 'No audio track' : audio.extractionStatus === 'extracted' ? 'Audio extracted' : 'Audio unavailable'}</p>
         {audio.extractionDetails && <p className="account-help">{JSON.stringify(audio.extractionDetails)}</p>}
-        <p className="account-help">Audio analysis: {audio.analysis.status === 'awaiting_phase_6' ? 'Awaiting Phase 6 integration' : audio.analysis.status}</p>
+        <p className="account-help">Speech analysis: {speech?.status || audio.analysis.status}</p>
+        {speech?.transcript && <p><strong>Saved transcript:</strong> {speech.transcript}</p>}
+        {textAnalysis?.signals?.length > 0 && <ul>{textAnalysis.signals.map((signal) => <li key={signal.code}>{signal.code}: {signal.evidence || signal.status}</li>)}</ul>}
+        {textAnalysis?.credentialDisclosure && <p className="account-error">Credential disclosure warning. Keep OTPs, passwords, and PINs private.</p>}
+        <p className="account-help">Synthetic voice analysis: Not evaluated. No validated synthetic-voice model is configured.</p>
       </section>
       <section className="result-section">
         <h3>Security findings</h3>
@@ -74,7 +80,12 @@ export function VideoScannerPage() {
   const [incident, setIncident] = useState(null)
   const [error, setError] = useState(null)
   const [pending, setPending] = useState(false)
+  const [processingStatus, setProcessingStatus] = useState('')
+  const [activeJob, setActiveJob] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [consent, setConsent] = useState(false)
   const inFlight = useRef(false)
+  const idempotencyKey = useRef(null)
 
   useEffect(() => {
     if (!file) {
@@ -88,24 +99,71 @@ export function VideoScannerPage() {
 
   async function analyze(event) {
     event.preventDefault()
-    if (!file || inFlight.current) return
+    if (!file || !consent || inFlight.current) return
     inFlight.current = true
     setPending(true)
     setError(null)
+    setNotice('')
     setIncident(null)
+    setProcessingStatus('Uploading video')
     const form = new FormData()
-    form.append('file', file, file.name)
+    idempotencyKey.current ||= crypto.randomUUID()
+    const extension = file.name.match(/\.(mp4|mov|webm|avi|mkv)$/i)?.[1]?.toLowerCase() || 'video'
+    form.append('file', file, `upload.${extension}`)
+    form.append('consent', 'true')
     try {
-      setIncident(await protectedRequest('/analysis/video', {
+      const submission = await protectedRequest('/analysis/video', {
         method: 'POST',
         formData: form,
-        timeout: 125000,
-      }))
+        idempotencyKey: idempotencyKey.current,
+        timeout: 30000,
+      })
+      if (submission.latestAnalysis) {
+        setIncident(submission)
+        idempotencyKey.current = null
+        return
+      }
+      const jobId = submission.jobId
+      if (!jobId) throw new Error('The video job response was incomplete.')
+      setActiveJob({ jobId, status: 'queued' })
+      for (;;) {
+        const job = await protectedRequest(`/analysis/video/jobs/${encodeURIComponent(jobId)}`)
+        setActiveJob({ jobId, status: job.status })
+        setProcessingStatus(job.status === 'queued' ? 'Video analysis is queued' : job.status === 'running' ? 'Video analysis is processing' : job.status === 'cancelled' ? 'Video analysis was cancelled' : 'Video analysis is ready')
+        if (job.status === 'completed' && job.incident) {
+          setIncident(job.incident)
+          idempotencyKey.current = null
+          return
+        }
+        if (job.status === 'cancelled') {
+          setNotice('Queued video analysis was cancelled.')
+          idempotencyKey.current = null
+          return
+        }
+        if (job.status === 'failed') {
+          idempotencyKey.current = null
+          const failure = new Error(job.errorCode || 'video_processing_failed')
+          failure.status = 422
+          throw failure
+        }
+        if (job.status === 'ready') {
+          setProcessingStatus('Saving the completed analysis')
+          setIncident(await protectedRequest(
+            `/analysis/video/jobs/${encodeURIComponent(jobId)}/complete`,
+            { method: 'POST' },
+          ))
+          idempotencyKey.current = null
+          return
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1000))
+      }
     } catch (issue) {
       setError(issue)
     } finally {
+      setActiveJob(null)
       inFlight.current = false
       setPending(false)
+      setProcessingStatus('')
     }
   }
 
@@ -114,21 +172,31 @@ export function VideoScannerPage() {
       <section className="account-panel">
         <header><h1>Analyze a video</h1><p className="account-help">Submit consented or synthetic media only. Personal recordings and credentials should not be uploaded.</p></header>
         <p role="status" className="account-help">
-          {availability.loading ? 'Checking video processing…' : availability.error ? 'Video processing availability could not be checked.' : 'Metadata, frame extraction, face evidence, and audio extraction are the mandatory pipeline.'}
+          {availability.loading ? 'Checking video processing...' : availability.error ? 'Video processing availability could not be checked.' : availability.data?.status === 'available' ? `Video analysis is enabled. Speech analysis: ${availability.data.speechAnalysis}; visual model: ${availability.data.visualModel}.` : availability.data?.status === 'worker_unavailable' ? 'Video analysis is configured, but the isolated worker is unavailable.' : 'Video analysis is disabled in this local configuration.'}
         </p>
         <form className="account-form" onSubmit={analyze} aria-busy={pending}>
           <label htmlFor="video-file">Video file</label>
           <input id="video-file" type="file" accept=".mp4,.mov,.webm,.avi,.mkv,video/mp4,video/quicktime,video/webm,video/x-msvideo,video/x-matroska"
-            onChange={(event) => setFile(event.target.files?.[0] || null)} disabled={pending} />
+            onChange={(event) => { setFile(event.target.files?.[0] || null); idempotencyKey.current = null }} disabled={pending} />
           {file && <p className="account-help">{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</p>}
-          {preview && <video className="video-preview" src={preview} controls preload="metadata" />}
+          {preview && <video className="video-preview" src={preview} controls preload="metadata" aria-label="Selected video preview" />}
+          <label className="finance-checkbox"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={pending} />I have permission to submit and analyze this recording.</label>
           <p className="account-help">MP4, MOV, WebM, AVI, or MKV · maximum 25 MB · maximum 60 seconds · maximum 1920×1080</p>
-          <button type="submit" className="retry-button" disabled={!file || pending || file.size > MAX_BYTES || file.size === 0}>
+          <button type="submit" className="retry-button" disabled={!file || !consent || pending || availability.loading || availability.data?.status !== 'available' || file.size > MAX_BYTES || file.size === 0}>
             {pending ? 'Analyzing…' : 'Analyze video'}
           </button>
-          {pending && <p role="status">Extracting metadata, frames, face evidence, and audio…</p>}
+          {pending && <p role="status">{processingStatus}</p>}
+          {pending && activeJob?.status === 'queued' && <button type="button" className="retry-button"
+            onClick={async () => {
+              try {
+                await protectedRequest('/analysis/video/jobs/' + encodeURIComponent(activeJob.jobId) + '/cancel', { method: 'POST' })
+              } catch (issue) {
+                setError(issue)
+              }
+            }}>Cancel queued analysis</button>}
         </form>
         {error && <p className="account-error" role="alert">{feedback(error)}</p>}
+        {notice && <p className="account-help" role="status">{notice}</p>}
       </section>
       {incident && <div aria-live="polite"><VideoResult incident={incident} /></div>}
     </>
@@ -137,8 +205,8 @@ export function VideoScannerPage() {
 
 export function VideoDetailPage() {
   const { id } = useParams()
-  const state = useRead(`/incidents/video/${encodeURIComponent(id)}`)
+  const state = useRead(`/incidents/${encodeURIComponent(id)}`)
   if (state.loading) return <p role="status">Loading incident…</p>
   if (state.error) return <p className="account-error" role="alert">This video incident is unavailable.</p>
-  return <Result incident={state.data} />
+  return <VideoResult incident={state.data} />
 }

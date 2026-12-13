@@ -51,3 +51,7 @@ Ten working days from the start of Phase 1, with one beginner developer using th
 - Use the available local demo for Phase 11 if deployment approval or infrastructure is unavailable. Show unresolved mandatory failures as release blockers, and defer charts polish, report export, advanced models, and live email first.
 
 See [requirements](REQUIREMENTS.md), [test plan](TEST_PLAN.md), and [progress](PROGRESS.md).
+
+## Phase 10 assignment checkpoint
+
+Phase 10 is in progress in the isolated integration worktree. The code includes queued video admission, a separate local worker process, an atomic ten-job queue cap, and owner-scoped result finalization. Automated backend, MongoDB, frontend, lint, build and dependency checks are recorded in [PHASE_10_IMPLEMENTATION_REPORT.md](PHASE_10_IMPLEMENTATION_REPORT.md). Phase acceptance is not complete: OS-level media isolation/resource controls, authenticated browser/responsive/report checks and a video-with-speech fixture remain pending. Phase 11 deployment and Phase 12 demonstration work have not started.

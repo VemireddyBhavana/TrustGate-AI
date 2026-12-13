@@ -10,7 +10,7 @@ export async function apiFetch(path, options = {}) {
     body: options.body,
     headers: { Accept: 'application/json', ...options.headers },
     cache: 'no-store',
-    credentials: 'same-origin',
+    credentials: options.credentials ?? 'same-origin',
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   })
 }

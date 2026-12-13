@@ -156,7 +156,12 @@ def validate_probed_video(probe: dict, size: int, settings: Settings) -> dict:
 
 
 def inspect_video_file(
-    path: Path, settings: Settings, *, filename: str | None, content_type: str | None
+    path: Path,
+    settings: Settings,
+    *,
+    filename: str | None,
+    content_type: str | None,
+    deadline: float | None = None,
 ) -> ValidatedVideo:
     size = path.stat().st_size
     declared_name = validate_upload_headers(filename, content_type, size, settings)
@@ -164,7 +169,9 @@ def inspect_video_file(
     if probe is None:
         raise VideoRejected("media_tools_unavailable", "Video processing tools are unavailable.")
     try:
-        payload = probe_media(probe, path, settings.video_process_timeout_seconds)
+        payload = probe_media(
+            probe, path, settings.video_process_timeout_seconds, deadline=deadline
+        )
     except MediaToolError as error:
         raise VideoRejected(error.code, error.message) from error
     validate_probed_video(payload, size, settings)

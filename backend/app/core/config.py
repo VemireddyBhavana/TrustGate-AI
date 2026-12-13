@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     enable_audio_analysis: bool = False
     audio_ffmpeg_path: FilePath | None = None
     audio_ffprobe_path: FilePath | None = None
+    audio_speech_variant: Literal["base", "small"] = "small"
+    audio_model_path: Path | None = None
+    audio_scratch_path: Path = BACKEND_DIR.parent / ".local" / "audio-work"
+    audio_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
+    audio_max_seconds: int = Field(default=60, ge=1, le=60)
+    audio_scan_limit: int = Field(default=3, ge=1, le=20)
     ffmpeg_path: FilePath | None = None
     ffprobe_path: FilePath | None = None
     video_max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=65536, le=50 * 1024 * 1024)
@@ -44,20 +50,17 @@ class Settings(BaseSettings):
     video_max_height: int = Field(default=1080, ge=16, le=1080)
     video_max_sampled_frames: int = Field(default=32, ge=1, le=32)
     video_process_timeout_seconds: int = Field(default=120, ge=5, le=120)
+    video_job_timeout_seconds: int = Field(default=120, ge=10, le=120)
+    video_queue_seconds: int = Field(default=600, ge=60, le=1800)
     video_scan_limit: int = Field(default=8, ge=1, le=20)
     video_temp_dir: Path = BACKEND_DIR.parent / ".local" / "video-tmp"
+    video_shared_storage: bool = False
     video_face_model_path: Path = (
         BACKEND_DIR.parent / ".local" / "video-models" / "face_detection_yunet_2023mar.onnx"
     )
     video_deepfake_model_path: Path = (
         BACKEND_DIR.parent / ".local" / "video-models" / "visual_deepfake.onnx"
     )
-    audio_speech_variant: Literal["base", "small"] = "small"
-    audio_model_path: Path | None = None
-    audio_scratch_path: Path = BACKEND_DIR.parent / ".local" / "audio-work"
-    audio_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
-    audio_max_seconds: int = Field(default=60, ge=1, le=60)
-    audio_scan_limit: int = Field(default=3, ge=1, le=20)
     enable_video_analysis: bool = False
     enable_deepfake_audio: bool = False
     enable_deepfake_video: bool = False
@@ -65,6 +68,9 @@ class Settings(BaseSettings):
     resend_api_key: SecretStr | None = None
     resend_from_address: str | None = Field(default=None, max_length=254)
     resend_from_name: str = Field(default="TrustGate AI", min_length=1, max_length=80)
+    resend_webhook_secret: SecretStr | None = None
+    resend_contact_tracking_disabled: bool = False
+    trusted_contact_mode: Literal["disabled", "demo", "email"] = "demo"
     public_app_url: str = "http://127.0.0.1:5173"
     enable_gemini: bool = False
     gemini_api_key: SecretStr | None = None
@@ -169,6 +175,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_auth(self):
+        if self.trusted_contact_mode == "demo" and self.app_env not in {"development", "test"}:
+            raise ValueError(
+                "The synthetic contact inbox is available only in development and tests."
+            )
         if self.auth_enabled:
             keys = [self.auth_jwt_secret, self.auth_digest_secret]
             if any(key is None or len(key.get_secret_value().encode()) < 32 for key in keys):

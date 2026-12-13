@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from mongo_support import assert_mongo_test_target
 from pymongo import AsyncMongoClient
 from pymongo.errors import OperationFailure
 
@@ -20,10 +21,7 @@ def mongo_settings() -> Settings:
     if os.environ.get("TRUSTGATE_RUN_MONGODB_INTEGRATION") != "1":
         pytest.skip("Local MongoDB integration requires explicit opt-in.")
     settings = Settings(app_env="test", enable_live_email=False, enable_gemini=False)
-    assert settings.mongodb_uri is not None, "Start the dedicated local MongoDB before this suite."
-    assert settings.mongodb_database == "trustgate_ai_dev"
-    uri = urlsplit(settings.mongodb_uri.get_secret_value())
-    assert uri.hostname in {"127.0.0.1", "localhost"} and uri.port == 27028
+    assert_mongo_test_target(settings)
     return settings
 
 
@@ -39,7 +37,7 @@ def test_actual_mongo_requires_credentials(mongo_settings):
     async def verify():
         async with AsyncMongoClient(
             "localhost",
-            27028,
+            urlsplit(mongo_settings.mongodb_uri.get_secret_value()).port,
             directConnection=True,
             tls=True,
             tlsCAFile=str(mongo_settings.mongodb_tls_ca_file),
