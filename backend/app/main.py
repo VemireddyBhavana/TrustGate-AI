@@ -89,6 +89,8 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
         try:
             yield
         finally:
+            if app.state.auth_service is not None:
+                await app.state.auth_service.close()
             if app.state.database is not None:
                 await app.state.database.close()
             logger.info("api_stopped")

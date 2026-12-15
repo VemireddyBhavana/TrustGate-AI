@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorState } from '../components/ui.jsx'
 import { protectedRequest } from '../services/auth.js'
 import usePrivateRead from '../hooks/usePrivateRead.js'
 import { loadDemoInbox, previewVerification, respondToEnrollment, respondToIncident } from '../services/verification.js'
 import { reportDate, verificationEventTitle } from '../services/reportPresentation.js'
+import {
+  beginGoogleSignIn,
+  clearFirebaseClientSession,
+  prepareFirebaseAuth,
+} from '../services/firebase.js'
 
 const destinations = [1, 2, 3, 4].map((number) => `contact-0${number}@demo.invalid`)
 const labels = { pending: 'Waiting for a contact response', confirmed: 'Response recorded', denied: 'Declined', expired: 'Expired', revoked: 'Revoked' }
 const deliveryLabels = {
   demo_available: 'Available in the synthetic inbox',
-  accepted: 'Accepted by Resend; mailbox arrival is not confirmed',
-  sent: 'Sent by Resend; mailbox arrival is not confirmed',
+  accepted: 'Accepted by an external provider; inbox arrival is not confirmed',
+  sent: 'Accepted by an external provider; inbox arrival is not confirmed',
   delivered: 'Accepted by the recipient mail server; mailbox arrival is not confirmed',
   delayed: 'Delivery delayed by the mail server',
   bounced: 'Bounced by the recipient mail server',
@@ -32,11 +37,24 @@ function VerificationError({ error }) {
   return <ErrorState>{message}</ErrorState>
 }
 
-async function reauthenticate(password) {
-  await protectedRequest('/auth/reauthenticate', { method: 'POST', payload: { password } })
+async function reauthenticate(account, password) {
+  if (account.profile?.authenticationMethods?.includes('password') ?? true) {
+    if (!password) throw new Error('Enter the current password to confirm this action.')
+    await protectedRequest('/auth/reauthenticate', { method: 'POST', payload: { password } })
+    return
+  }
+  if (!account.profile?.authenticationMethods?.includes('google.com')) {
+    throw new Error('Reauthentication is unavailable for this account.')
+  }
+  await prepareFirebaseAuth()
+  const popup = beginGoogleSignIn()
+  const { idToken } = await popup
+  await protectedRequest('/auth/reauthenticate/google', { method: 'POST', payload: { idToken } })
+  await clearFirebaseClientSession()
 }
 
 export function ContactsPage() {
+  const account = useOutletContext()
   const read = usePrivateRead('/contacts?limit=50')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -52,22 +70,19 @@ export function ContactsPage() {
       displayName: data.get('displayName'),
       channel: 'email',
       destination: data.get('destination'),
-      invitationAuthorized: data.get('invitationAuthorized') === 'on',
       ...(replacing ? { expectedVersion: replacing.version } : {}),
     }
     const password = data.get('password')
     setBusy(true); setError(null); setNotice('')
     try {
-      await reauthenticate(password)
-      const result = await protectedRequest(
+      await reauthenticate(account, password)
+      await protectedRequest(
         replacing ? `/contacts/${encodeURIComponent(replacing.id)}/replacement` : '/contacts',
         { method: 'POST', payload },
       )
       form.reset()
       setReplacing(null)
-      setNotice(result.transportMode === 'email'
-        ? 'Resend accepted the invitation. Check its delivery events separately; acceptance does not confirm mailbox arrival. Contact eligibility starts only after explicit consent and a 24-hour cooling period.'
-        : 'The invitation is available in the isolated synthetic inbox. The contact must explicitly consent; eligibility starts after 24 hours.')
+      setNotice('The invitation is available in the isolated synthetic inbox. The contact must explicitly consent; eligibility starts after 24 hours.')
       read.retry()
     } catch (issue) { setError(issue) } finally { setBusy(false) }
   }
@@ -78,7 +93,7 @@ export function ContactsPage() {
     const password = new FormData(form).get('password')
     setBusy(true); setError(null); setNotice('')
     try {
-      await reauthenticate(password)
+      await reauthenticate(account, password)
       await protectedRequest(`/contacts/${encodeURIComponent(contact.id)}`, {
         method: 'DELETE', headers: { 'If-Match': String(contact.version) },
       })
@@ -90,29 +105,23 @@ export function ContactsPage() {
   return <div className="finance-container">
     <section className="account-panel">
       <h1>Trusted contacts</h1>
-      <p>{read.data?.transportMode === 'email'
-        ? 'A live invitation is sent only after you confirm that the contact has agreed to receive it. Email access records channel possession; it does not independently prove identity.'
-        : 'The synthetic inbox does not send email or verify a real person’s identity.'}</p>
+      <p>The synthetic inbox does not send email or verify real identities.</p>
       <p className="account-help">Contact details are encrypted at rest. The backend selects the configured delivery mode; demo mode accepts only assigned synthetic destinations.</p>
-      {['demo', 'email'].includes(read.data?.transportMode) && <form className="account-form" onSubmit={add}>
-        <h2>{replacing ? `Replace ${replacing.displayName}` : 'Enroll a contact'}</h2>
+      {read.data?.transportMode === 'demo' && <form className="account-form" onSubmit={add}>
+        <h2>Enroll a contact</h2>
         {replacing && <p>A replacement revokes the current contact and starts a new consent request. Choose a different assigned synthetic inbox.</p>}
         <label>Contact display name<input name="displayName" maxLength="60" autoComplete="off" required /></label>
-        {read.data?.transportMode === 'demo'
-          ? <label>Assigned demo destination<select name="destination" required defaultValue="">
-            <option value="" disabled>Choose a synthetic inbox</option>
-            {destinations.map((address) => <option key={address} value={address}>{address}</option>)}
-          </select></label>
-          : <>
-            <label>Contact email<input name="destination" type="email" maxLength="254" autoComplete="email" required /></label>
-            <label className="settings-toggle"><input name="invitationAuthorized" type="checkbox" required />
-              The contact has already agreed to receive this invitation.</label>
-          </>}
-        <label>Confirm your password<input name="password" type="password" autoComplete="current-password" required /></label>
-        <button className="retry-button" disabled={busy}>{busy ? 'Submitting…' : read.data?.transportMode === 'email' ? 'Send consent invitation' : 'Add to demo inbox'}</button>
+        <label>Assigned demo destination<select name="destination" required defaultValue="">
+          <option value="" disabled>Choose a synthetic inbox</option>
+          {destinations.map((address) => <option key={address} value={address}>{address}</option>)}
+        </select></label>
+        {account.profile?.authenticationMethods?.includes('password') !== false
+          ? <label>Confirm your password<input name="password" type="password" autoComplete="current-password" required /></label>
+          : <p className="account-help">Confirm contact enrollment with Google.</p>}
+        <button className="retry-button" disabled={busy}>{busy ? 'Submitting…' : 'Add to demo inbox'}</button>
         {replacing && <button className="secondary-action" type="button" disabled={busy} onClick={() => setReplacing(null)}>Cancel replacement</button>}
       </form>}
-      {read.data && !['demo', 'email'].includes(read.data.transportMode) && <ErrorState>Trusted-contact delivery is unavailable. Configure the isolated demo transport or the fully verified Resend setup.</ErrorState>}
+      {read.data && read.data.transportMode !== 'demo' && <ErrorState>Trusted-contact delivery is unavailable. External email delivery is unavailable.</ErrorState>}
       {read.data?.transportMode === 'demo' && <p className="account-help"><Link to="/demo-inbox">Open the separate demo inbox</Link> to view a synthetic invitation.</p>}
       {notice && <p role="status">{notice}</p>}
       {error && <VerificationError error={error} />}
@@ -123,7 +132,7 @@ export function ContactsPage() {
       {read.error && <><ErrorState>Could not load contacts.</ErrorState><button className="secondary-action" onClick={read.retry}>Reload</button></>}
       {!read.loading && read.data?.items.length === 0 && <p>No contacts have been enrolled.</p>}
       <ul className="finding-list">{read.data?.items.map((contact) => <li key={contact.id}>
-        <strong>{contact.displayName}</strong><p>{contact.destinationHint} · {contact.status} · {contact.transportMode === 'email' ? 'email channel' : 'synthetic demo'}</p>
+        <strong>{contact.displayName}</strong><p>{contact.destinationHint} · {contact.status} · {contact.transportMode === 'email' ? 'external email unavailable' : 'synthetic demo'}</p>
         {contact.notificationStatus && <p className="account-help">Latest contact notice: {deliveryLabels[contact.notificationStatus] ?? contact.notificationStatus}</p>}
         {contact.ownerNotificationStatus && <p className="account-help">Owner notice: {deliveryLabels[contact.ownerNotificationStatus] ?? contact.ownerNotificationStatus}</p>}
         {contact.status === 'active' && <p className="account-help">Eligible after {new Date(contact.eligibleAfter).toLocaleString()} · consent version {contact.consentVersion}</p>}
@@ -133,13 +142,16 @@ export function ContactsPage() {
         </div>}
       </li>)}</ul>
       {read.data?.items.some((item) => ['pending', 'active'].includes(item.status)) && <form data-contact-reauth className="account-form">
-        <label>Password for contact changes<input name="password" type="password" autoComplete="current-password" /></label>
+        {account.profile?.authenticationMethods?.includes('password') !== false
+          ? <label>Password for contact changes<input name="password" type="password" autoComplete="current-password" /></label>
+          : <p className="account-help">Confirm with Google when you replace or revoke this contact.</p>}
       </form>}
     </section>
   </div>
 }
 
 export function VerificationCenterPage() {
+  const account = useOutletContext()
   const [search] = useSearchParams()
   const [transactionId, setTransactionId] = useState(search.get('transactionId') ?? '')
   const [contactId, setContactId] = useState('')
@@ -160,15 +172,13 @@ export function VerificationCenterPage() {
     if (!payment || !contact) return
     setBusy(true); setError(null); setNotice('')
     try {
-      await reauthenticate(data.get('password'))
-      const result = await protectedRequest(`/simulated-transactions/${encodeURIComponent(payment.id)}/verifications`, {
+      await reauthenticate(account, data.get('password'))
+      await protectedRequest(`/simulated-transactions/${encodeURIComponent(payment.id)}/verifications`, {
         method: 'POST',
         idempotencyKey: crypto.randomUUID(),
         payload: { contactId, expectedContactVersion: contact.version, expectedTransactionVersion: payment.stateVersion },
       })
-      setNotice(result.transport === 'email'
-        ? 'Resend accepted the review request. Delivery events and contact response are tracked separately; the payment remains paused.'
-        : 'The request is available in the contact’s isolated demo inbox. The payment remains paused.')
+      setNotice('The request is available in the contact demo inbox. The payment remains paused.')
       records.retry()
       form.reset()
     } catch (issue) { setError(issue) } finally { setBusy(false) }
@@ -187,8 +197,10 @@ export function VerificationCenterPage() {
           <option value="">Select a contact</option>
           {contacts.data?.items.filter((item) => item.status === 'active').map((item) => <option key={item.id} value={item.id}>{item.displayName} · eligible after {new Date(item.eligibleAfter).toLocaleDateString()}</option>)}
         </select></label>
-        <label>Confirm your password<input name="password" type="password" autoComplete="current-password" required /></label>
-        <button className="retry-button" disabled={busy || !payments.data?.items.length || !contacts.data?.items.some((item) => item.status === 'active')}>{busy ? 'Starting…' : contacts.data?.transportMode === 'email' ? 'Send review request' : 'Send demo verification request'}</button>
+        {account.profile?.authenticationMethods?.includes('password') !== false
+          ? <label>Confirm your password<input name="password" type="password" autoComplete="current-password" required /></label>
+          : <p className="account-help">Confirm this request with Google.</p>}
+        <button className="retry-button" disabled={busy || !payments.data?.items.length || !contacts.data?.items.some((item) => item.status === 'active')}>{busy ? 'Starting…' : 'Send demo verification request'}</button>
       </form>
       <p className="account-help">Requests expire within 15 minutes. Contact enrollment cools for 24 hours before an assessment. The backend checks both dates.</p>
       <p><Link to="/contacts">Manage trusted contacts</Link>{contacts.data?.transportMode === 'demo' && <> · <Link to="/demo-inbox">Open the demo inbox</Link></>}</p>
@@ -203,7 +215,7 @@ export function VerificationCenterPage() {
       <ul className="finding-list">{records.data?.items.map((item) => <li key={item.id}>
         <strong>{item.purpose === 'enrollment' ? 'Contact enrollment' : 'Simulated request check'}</strong>
         <p>{labels[item.status] ?? item.status} · {deliveryLabels[item.deliveryStatus] ?? item.deliveryStatus}</p>
-        {item.deliveryEventStatus && <p className="account-help">Resend event: {deliveryLabels[item.deliveryEventStatus] ?? item.deliveryEventStatus}</p>}
+        {item.deliveryEventStatus && <p className="account-help">External delivery event: {deliveryLabels[item.deliveryEventStatus] ?? item.deliveryEventStatus}</p>}
         {Object.entries(item.notifications ?? {}).map(([kind, notice]) => <p className="account-help" key={kind}>{kind === 'owner' ? 'Owner notice' : 'Contact notice'}: {deliveryLabels[notice.eventStatus ?? notice.status] ?? notice.eventStatus ?? notice.status}</p>)}
         {item.transactionId && <Link to={`/simulations/${item.transactionId}`}>Open simulated request</Link>}
         <p><Link to={`/verifications/${item.id}`}>View persisted event timeline and report</Link></p>

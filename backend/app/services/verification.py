@@ -1,12 +1,10 @@
 import asyncio
 import hmac
-import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from secrets import token_urlsafe
 from uuid import uuid4
 
 from bson import ObjectId
-from email_validator import EmailNotValidError, validate_email
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
@@ -20,7 +18,6 @@ from app.db.verification import VerificationStore
 from app.schemas.verification import CONSENT_VERSION, VerificationProof
 from app.security.contact_vault import ContactVault
 from app.security.pagination import before_query, cursor_for, decode_cursor
-from app.security.resend_webhooks import verify_resend_signature
 from app.services.financial import checked_snapshot, public_simulation, stale
 from app.services.risk import bound_payment
 
@@ -30,10 +27,6 @@ INCIDENT_LIFETIME = timedelta(minutes=15)
 MAX_INCIDENT_ATTEMPTS = 3
 USABLE_DELIVERY_STATUSES = (
     "demo_available",
-    "accepted",
-    "sent",
-    "delivered",
-    "delayed",
 )
 DEMO_DESTINATIONS = frozenset(
     {
@@ -91,13 +84,6 @@ class VerificationService:
             return "disabled"
         if self.settings.trusted_contact_mode == "demo":
             return "demo" if self.settings.app_env in {"development", "test"} else "disabled"
-        if (
-            self.settings.trusted_contact_mode == "email"
-            and self.auth.email.configured
-            and self.settings.resend_contact_tracking_disabled
-            and self.settings.resend_webhook_secret
-        ):
-            return "email"
         return "disabled"
 
     async def initialize(self):
@@ -193,30 +179,12 @@ class VerificationService:
                     correlation=rid,
                 )
             return mode, destination
-        if not data.invitationAuthorized:
-            raise ApiError(
-                422,
-                "contact_permission_required",
-                "Confirm that the contact agreed to receive this invitation before sending it.",
-                correlation=rid,
-            )
-        if not owner.user.get("email_verified"):
-            raise ApiError(
-                403,
-                "verified_owner_email_required",
-                "Verify your account email before inviting a trusted contact.",
-                correlation=rid,
-            )
-        try:
-            destination = validate_email(destination, check_deliverability=False).normalized
-        except EmailNotValidError:
-            raise ApiError(
-                422,
-                "invalid_contact_email",
-                "Enter a valid contact email address.",
-                correlation=rid,
-            ) from None
-        return mode, destination
+        raise ApiError(
+            503,
+            "trusted_contact_unavailable",
+            "External trusted-contact email is unavailable. Use the isolated demo inbox.",
+            correlation=rid,
+        )
 
     async def _owner_throttle(self, owner, rid, *, write=False):
         await self.auth.throttle(
@@ -347,7 +315,7 @@ class VerificationService:
 
     def _transport_is_current(self, row):
         transport = row.get("delivery", {}).get("transport", "demo")
-        return transport in {"demo", "email"} and transport == self.contact_transport_mode
+        return transport == "demo" and transport == self.contact_transport_mode
 
     async def _dispatch(self, row, capability, destination, rid):
         link = f"{self.settings.public_app_url}/contact-review/{row['_id']}#{capability}"
@@ -401,120 +369,30 @@ class VerificationService:
                 )
             return sent
 
-        if transport != "email" or self.contact_transport_mode != "email":
+        if transport != "demo" or self.contact_transport_mode != "demo":
             await self._revoke_request(row, rid, "email_transport_unavailable")
             raise ApiError(
                 503,
                 "trusted_contact_unavailable",
-                "Trusted-contact email is not configured.",
+                "External trusted-contact email is unavailable. Use the isolated demo inbox.",
                 correlation=rid,
             )
-
-        async def mark_attempting(tx):
-            return await self.store.requests.find_one_and_update(
-                {
-                    "_id": row["_id"],
-                    "status": "pending",
-                    "delivery.status": "queued",
-                    "expires_at": {"$gt": financial_now()},
-                },
-                {"$set": {"delivery.status": "attempting", "updated_at": financial_now()}},
-                session=tx,
-                return_document=ReturnDocument.AFTER,
-            )
-
-        attempting = await self.auth.store.transaction(mark_attempting)
-        if attempting is None:
-            raise conflict(rid, "verification_delivery_state_changed")
-        contact = await self.store.contacts.find_one(
-            {"_id": row["contact_id"], "owner_id": row["owner_id"]}
-        )
-        display_name = self._decrypt_contact(contact)[0] if contact else "there"
-        expires_at = row["expires_at"].astimezone(UTC).isoformat()
-        idempotency_key = f"trusted-contact/{row['purpose']}/{row['_id']}"
-        if row["purpose"] == "enrollment":
-            receipt = await self.auth.email.send_contact_invitation(
-                destination, display_name, link, expires_at, idempotency_key, rid
-            )
-        else:
-            receipt = await self.auth.email.send_contact_request(
-                destination, display_name, link, expires_at, idempotency_key, rid
-            )
-
-        async def finish_delivery(tx):
-            now = financial_now()
-            return await self.store.requests.find_one_and_update(
-                {
-                    "_id": row["_id"],
-                    "status": "pending",
-                    "delivery.status": "attempting",
-                    "expires_at": {"$gt": now},
-                },
-                {
-                    "$set": {
-                        "delivery.status": receipt.status,
-                        "delivery.provider": "resend",
-                        "delivery.provider_message_id": receipt.provider_message_id,
-                        "delivery.accepted_at": now if receipt.status == "accepted" else None,
-                        "updated_at": now,
-                    }
-                },
-                session=tx,
-                return_document=ReturnDocument.AFTER,
-            )
-
-        updated = await self.auth.store.transaction(finish_delivery)
-        if updated is None or receipt.status != "accepted" or not receipt.provider_message_id:
-            await self._revoke_request(row, rid, "email_delivery_not_accepted")
-            raise ApiError(
-                503,
-                "trusted_contact_delivery_failed",
-                "The email service did not accept the invitation.",
-                correlation=rid,
-            )
-        await self._apply_known_delivery_events(receipt.provider_message_id)
-        return await self.store.requests.find_one({"_id": row["_id"]})
 
     async def _send_notice(self, collection, row, path, recipient, display_name, event, rid):
         transport = row.get("transport_mode") or row.get("delivery", {}).get("transport", "demo")
-        if transport != "email" or self.contact_transport_mode != "email":
-            state = "demo_only" if transport == "demo" else "unavailable"
-            await collection.update_one(
-                {"_id": row["_id"], "owner_id": row["owner_id"]},
-                {"$set": {f"{path}.status": state, f"{path}.event": event,
-                          f"{path}.updated_at": financial_now()}},
-            )
-            return state
-
+        state = "demo_only" if transport == "demo" else "unavailable"
         await collection.update_one(
             {"_id": row["_id"], "owner_id": row["owner_id"]},
-            {"$set": {f"{path}.status": "queued", f"{path}.event": event,
-                      f"{path}.provider": "resend", f"{path}.updated_at": financial_now()},
-             "$unset": {f"{path}.provider_message_id": "", f"{path}.event_status": ""}},
+            {
+                "$set": {
+                    f"{path}.status": state,
+                    f"{path}.event": event,
+                    f"{path}.updated_at": financial_now(),
+                },
+                "$unset": {f"{path}.provider_message_id": "", f"{path}.event_status": ""},
+            },
         )
-        key = f"trusted-contact/{event}/{row['_id']}/{path.replace('.', '-') }"
-        if path == "notifications.owner" or path == "owner_notification":
-            receipt = await self.auth.email.send_account_notice(
-                recipient, display_name, event, key, rid
-            )
-        else:
-            receipt = await self.auth.email.send_contact_notice(
-                recipient, display_name, event, key, rid
-            )
-        values = {
-            f"{path}.status": receipt.status,
-            f"{path}.provider": "resend",
-            f"{path}.updated_at": financial_now(),
-        }
-        if receipt.provider_message_id:
-            values[f"{path}.provider_message_id"] = receipt.provider_message_id
-        await collection.update_one(
-            {"_id": row["_id"], "owner_id": row["owner_id"]},
-            {"$set": values},
-        )
-        if receipt.provider_message_id:
-            await self._apply_known_delivery_events(receipt.provider_message_id)
-        return receipt.status
+        return state
 
     async def _verified_owner_email(self, owner_id):
         user = await self.auth.store.users.find_one(
@@ -648,180 +526,6 @@ class VerificationService:
                     "request_cancelled",
                     rid,
                 )
-
-    @staticmethod
-    def _delivery_event_status(event_type):
-        if not isinstance(event_type, str):
-            return None
-        return {
-            "email.sent": "sent",
-            "email.delivered": "delivered",
-            "email.delivery_delayed": "delayed",
-            "email.bounced": "bounced",
-            "email.complained": "complained",
-            "email.failed": "failed",
-            "email.suppressed": "suppressed",
-        }.get(event_type)
-
-    @staticmethod
-    def _event_datetime(value):
-        if not isinstance(value, str) or len(value) > 40:
-            return financial_now()
-        try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            return financial_now()
-        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
-
-    async def _apply_delivery_event(self, email_id, event_type, event_at, tx=None):
-        status = self._delivery_event_status(event_type)
-        if status is None:
-            return
-        row = await self.store.requests.find_one(
-            {"delivery.provider_message_id": email_id}, session=tx
-        )
-        if row:
-            path = "delivery"
-            await self.store.requests.update_one(
-                {
-                    "_id": row["_id"],
-                    f"{path}.provider_message_id": email_id,
-                    "$or": [
-                        {f"{path}.event_at": {"$exists": False}},
-                        {f"{path}.event_at": {"$lte": event_at}},
-                    ],
-                },
-                {
-                    "$set": {
-                        f"{path}.status": status,
-                        f"{path}.event_status": status,
-                        f"{path}.event_at": event_at,
-                        "updated_at": financial_now(),
-                    }
-                },
-                session=tx,
-            )
-            return
-
-        row = await self.store.requests.find_one(
-            {"notifications.provider_message_id": email_id}, session=tx
-        )
-        if row:
-            for key, item in row.get("notifications", {}).items():
-                if not isinstance(item, dict) or item.get("provider_message_id") != email_id:
-                    continue
-                path = f"notifications.{key}"
-                await self.store.requests.update_one(
-                    {
-                        "_id": row["_id"],
-                        f"{path}.provider_message_id": email_id,
-                        "$or": [
-                            {f"{path}.event_at": {"$exists": False}},
-                            {f"{path}.event_at": {"$lte": event_at}},
-                        ],
-                    },
-                    {
-                        "$set": {
-                            f"{path}.status": status,
-                            f"{path}.event_status": status,
-                            f"{path}.event_at": event_at,
-                        }
-                    },
-                    session=tx,
-                )
-                return
-
-        for path in ("last_notification", "owner_notification"):
-            row = await self.store.contacts.find_one(
-                {f"{path}.provider_message_id": email_id}, session=tx
-            )
-            if row:
-                await self.store.contacts.update_one(
-                    {
-                        "_id": row["_id"],
-                        f"{path}.provider_message_id": email_id,
-                        "$or": [
-                            {f"{path}.event_at": {"$exists": False}},
-                            {f"{path}.event_at": {"$lte": event_at}},
-                        ],
-                    },
-                    {
-                        "$set": {
-                            f"{path}.status": status,
-                            f"{path}.event_status": status,
-                            f"{path}.event_at": event_at,
-                        }
-                    },
-                    session=tx,
-                )
-                return
-
-    async def _apply_known_delivery_events(self, email_id):
-        events = await self.store.resend_events.find({"email_id": email_id}).sort(
-            "event_at", 1
-        ).to_list()
-        for event in events:
-            await self._apply_delivery_event(
-                email_id, event["event_type"], event["event_at"]
-            )
-
-    async def handle_resend_webhook(self, raw_body, message_id, timestamp, signature, rid):
-        secret = self.settings.resend_webhook_secret
-        if secret is None:
-            raise ApiError(
-                503,
-                "email_events_unavailable",
-                "Email delivery events are not configured.",
-                correlation=rid,
-            )
-        if not verify_resend_signature(
-            raw_body=raw_body,
-            message_id=message_id,
-            timestamp=timestamp,
-            signature=signature,
-            secret=secret.get_secret_value(),
-        ):
-            raise ApiError(401, "invalid_webhook", "Webhook signature is invalid.", correlation=rid)
-        try:
-            payload = json.loads(raw_body)
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            raise ApiError(
-                400, "invalid_webhook", "Webhook payload is invalid.", correlation=rid
-            ) from None
-        if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
-            raise ApiError(400, "invalid_webhook", "Webhook payload is invalid.", correlation=rid)
-        event_type = payload.get("type")
-        data = payload["data"]
-        email_id = data.get("email_id")
-        if not isinstance(event_type, str) or not 1 <= len(event_type) <= 80:
-            raise ApiError(400, "invalid_webhook", "Webhook payload is invalid.", correlation=rid)
-        status = self._delivery_event_status(event_type)
-        if status is None:
-            return "ignored"
-        if not isinstance(email_id, str) or not 1 <= len(email_id) <= 200:
-            raise ApiError(400, "invalid_webhook", "Webhook payload is invalid.", correlation=rid)
-        event_at = self._event_datetime(data.get("created_at"))
-
-        async def record(tx):
-            await self.store.resend_events.insert_one(
-                {
-                    "_id": message_id,
-                    "event_type": event_type,
-                    "email_id": email_id,
-                    "event_at": event_at,
-                    "received_at": financial_now(),
-                    "purge_at": financial_now() + timedelta(days=30),
-                    "schema_version": 1,
-                },
-                session=tx,
-            )
-            await self._apply_delivery_event(email_id, event_type, event_at, tx)
-
-        try:
-            await self.auth.store.transaction(record)
-        except DuplicateKeyError:
-            return "duplicate"
-        return "recorded"
 
     async def _revoke_request(self, row, rid, reason):
         async def revoke(tx):

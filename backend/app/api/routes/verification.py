@@ -43,18 +43,6 @@ async def verification_service(request: Request, _finance: Finance) -> Verificat
 Verification = Annotated[VerificationService, Depends(verification_service)]
 
 
-@router.post("/webhooks/resend", status_code=204)
-async def resend_webhook(request: Request, service: Verification):
-    await service.handle_resend_webhook(
-        await request.body(),
-        request.headers.get("svix-id"),
-        request.headers.get("svix-timestamp"),
-        request.headers.get("svix-signature"),
-        correlation(request),
-    )
-    return Response(status_code=204)
-
-
 @router.get("/contacts")
 async def contacts(
     request: Request,

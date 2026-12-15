@@ -5,13 +5,11 @@ from uuid import uuid4
 
 import pytest
 from bson import ObjectId
-from pydantic import SecretStr
 from test_accounts_mongo import ORIGIN, PASS, ROOT, setup_account, write
 from test_financial_mongo import assess, record, request, saved
 
 from app.analysis.financial import snapshot_digest
 from app.db.financial import financial_now
-from app.services.verification import VerificationService
 
 pytestmark = pytest.mark.mongodb
 pytest_plugins = ["test_financial_mongo"]
@@ -248,7 +246,7 @@ def test_confirmed_contact_only_allows_a_separate_current_owner_review(finance):
     assert dashboard["summary"]["simulatedPayments"] == 1
 
 
-def test_demo_capability_cannot_be_used_after_switching_to_live_email_mode(finance):
+def test_demo_capability_cannot_be_used_after_switching_delivery_off(finance):
     client, store = finance
     setup_account(client, "verification-mode-switch@example.com")
     contact_id, _, _ = enroll(client)
@@ -258,20 +256,11 @@ def test_demo_capability_cannot_be_used_after_switching_to_live_email_mode(finan
     proof = demo_proof(client, purpose="incident")
 
     settings = client.app.state.verification_service.settings
-    settings.trusted_contact_mode = "email"
-    settings.enable_live_email = True
-    settings.resend_api_key = SecretStr("test-resend-key-never-used")
-    settings.resend_from_address = "sender@example.test"
-    settings.resend_contact_tracking_disabled = True
-    settings.resend_webhook_secret = SecretStr("whsec_dGVzdC1zaWduaW5nLWtleQ==")
-    assert client.app.state.verification_service.contact_transport_mode == "email"
+    settings.trusted_contact_mode = "disabled"
+    assert client.app.state.verification_service.contact_transport_mode == "disabled"
 
     preview = public_post(client, "/public/verification/preview", proof, cookies=False)
     assert preview.status_code == 404
-
-
-def test_resend_unknown_malformed_event_types_are_safe():
-    assert VerificationService._delivery_event_status([]) is None
 
 
 def test_denial_and_contact_cooling_keep_the_simulation_paused(finance):

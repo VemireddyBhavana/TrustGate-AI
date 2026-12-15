@@ -1,6 +1,6 @@
 # Progress
 
-Project start - 2026-12-09 (Asia/Calcutta). Phases 1-6 have passed local MVP acceptance. Phase 8 risk analysis and Phase 9 synthetic contact verification are implemented as local prototypes; automated regressions pass. A Phase 9 authenticated Chrome walkthrough and live Resend delivery evidence remain gated on a synthetic signed-in session and an authorized consenting recipient. Prior Phase 1-6 evidence confirms Resend receipt and email ownership, live Gemini responses, physical microphone recording, and message and audio JSON downloads. Live mailbox password recovery and Resend delivery-event confirmation remain open. Phase 10 had not started at the earlier Phase 9 checkpoint; the assigned isolated integration is now implemented in part and remains in progress pending its listed acceptance gates. No prototype payment reaches a real rail. [Phase 1-6 checkpoint](PHASE_1_TO_6_FINAL_REPORT.md)
+Project start - 2026-12-09 (Asia/Calcutta). Phase 10 remains in progress. This checkout replaces the former Resend email path with Firebase Authentication. The Firebase backend is active on the local services. One real invalid-credential Firebase request was rejected as expected; successful account login, inbox actions, Google popup, and browser verification remain pending manual user steps. Resend results in dated sections below are historical and superseded by the Firebase integration. Phase 11 and Phase 12 remain pending. No prototype payment reaches a real rail. [Phase 1-6 checkpoint](PHASE_1_TO_6_FINAL_REPORT.md)
 
 ## Phase status
 
@@ -15,7 +15,7 @@ Project start - 2026-12-09 (Asia/Calcutta). Phases 1-6 have passed local MVP acc
 | 7. Video analysis | Integrated for isolated Phase 10 tests; disabled pending the separate-worker security gate | Video routes, saved evidence, risk, dashboard, and report wiring are in the Phase 10 worktree. |
 | 8. Central risk and decision engine | Implemented · local prototype | Actual saved evidence normalization, deterministic policy, owner-scoped persistence, simulation restrictions, dashboard and reports. [Implementation report](PHASE_8_IMPLEMENTATION_REPORT.md) |
 | 9. Contact verification and simulated payment | Implemented - local demo; automated acceptance passed | Persisted audit timeline, minimized verification reports, synthetic consent, exact-snapshot review, owner final simulation review and audit. Authenticated Chrome walkthrough and live provider delivery remain unverified. [Phase 9 report](PHASE_9_IMPLEMENTATION_REPORT.md) |
-| 10. Frontend and dashboard | In progress - partial | Current backend runs: 174 passed and 3 optional audio cases skipped across the non-Mongo and dedicated MongoDB suites; frontend 67 passed. The queue worker is implemented, while OS-level media isolation and authenticated browser/report checks remain open. [Phase 10 report](PHASE_10_IMPLEMENTATION_REPORT.md) |
+| 10. Frontend and dashboard | In progress - Firebase integration | Firebase email/password and Google flows, Firebase UID mapping, proof-based migration, hosted reset continuation, and removal of active Resend delivery are implemented in the working tree. The final local restart and real browser/provider checks await the private Firebase Web App ID and owner-operated browser steps. Existing Phase 10 media isolation and authenticated browser/report checks remain open. [Firebase report](FIREBASE_AUTHENTICATION_REPORT.md) · [Phase 10 report](PHASE_10_IMPLEMENTATION_REPORT.md) |
 | 11. Security testing and deployment | Pending | Test evidence and approved local or hosted demo. |
 | 12. Documentation and demonstration | Pending | Verified README, evaluation record, presentation and demo. |
 
@@ -353,3 +353,133 @@ Restored the repository-local Node.js 24.23.0/npm 11.21.3 runtime, Python 3.12.1
 | Git hygiene | No unresolved paths or conflict markers; staged and unstaged `git diff --check` both passed. The merge remains active and uncommitted. |
 
 Chrome's local GPU renderer exited with `STATUS_ACCESS_DENIED` in the available headless/browser environment, so visual layout, responsive behavior and browser navigation were not verified there. Public route HTTP checks and frontend component tests passed. The protected workspace still requires the owner to sign in for manual browser review. Audio/video processing and unvalidated detection models, Gemini, and live Resend delivery remain disabled or optional; financial actions remain simulation-only. Phase 10 is still partial, and Phase 11 and Phase 12 have not started.
+
+## Local backend connectivity repair - 2026-12-14
+
+The browser's API `502` responses came from FastAPI not listening on port `8000`. MongoDB was already listening on `27028`, and Vite was already listening on `5173`; the Vite proxy's default target (`http://127.0.0.1:8000`) was correct. Starting `dev.ps1 Backend` exposed the startup blocker: `scripts/local_auth.py` failed before Uvicorn because `icacls` returned access denied while securing `.local/auth`, whose ACL belongs to another sandbox account. The original directory and keys were left untouched. Added the `TRUSTGATE_AUTH_DIR` override to the launcher and settings, documented it in [DEVELOPMENT_SETUP.md](DEVELOPMENT_SETUP.md), and started the API with a new ignored `.local/auth-current` directory. Its ACL grants full access only to the current development user and SYSTEM. Keep that directory stable and set the override before restarting the backend; the new keys require signing in again.
+
+Added SVG and ICO shield-check favicons matching the existing TrustGate AI colors. No authentication, CSRF, TLS, CORS, or simulation controls were disabled.
+
+| Check | Actual outcome |
+| --- | --- |
+| MongoDB | Port `27028` listening; authenticated principal present; TLS CA validated; `trustgate-dev` primary elected; application database readiness passed. No credentials were printed. |
+| Backend and Vite processes | FastAPI `8000`, MongoDB `27028`, and Vite `5173` are listening. Backend startup log records `api_started`; the current startup log has no errors. |
+| Direct/proxied health and readiness | `GET /api/v1/health` and `/ready` returned `200` directly and through Vite. Readiness reported the database available. |
+| CSRF and protected endpoint | `/api/v1/auth/csrf` returned `200` directly and through Vite; the JSON token matched the `Secure`, `HttpOnly`, `SameSite=Strict` `__Host-` pre-auth cookie. Proxied CSRF requests with both configured browser Origins returned `200`. Unauthenticated `/api/v1/users/me` returned `401 authentication_required` on both paths. |
+| Frontend and favicon | `/login`, `/favicon.svg`, and `/favicon.ico` returned `200`; both icon responses used image content types. |
+| Regression checks | Backend: 132 passed, 56 MongoDB tests deselected. Frontend: 68 passed on rerun. The first frontend run had one lazy-loaded sign-in timeout; the rerun passed. Ruff, ESLint, and production build passed. Pytest also reported a non-failing cache warning because this account cannot write the existing `.pytest_cache` path. |
+| Browser authentication | Not verified. The owner still needs to sign in manually through Chrome. |
+
+Phase 10 remains partial. Phase 11 and Phase 12 have not started; no commit or push was made.
+
+## Authentication and local connectivity follow-up - 2026-12-14
+
+Confirmed the original API `502` root cause from the startup log: Windows returned access denied while `scripts/local_auth.py` tried to set ACLs on `.local/auth`, so FastAPI exited before opening port `8000`. MongoDB and Vite were already listening, and the `/api` proxy target was correct. Preserved the old auth directory, used the existing `TRUSTGATE_AUTH_DIR` override with restricted `.local/auth-current`, and restarted FastAPI. The backend remains configured with auth enabled, independent key files, TLS to MongoDB, and demo contact mode. No security controls were disabled.
+
+The anonymous `/users/me` `401` responses are expected. Development StrictMode had triggered duplicate initial profile restoration; `useAccount` now coalesces the pending restore and its test confirms one initial profile request. Three login `401` responses correspond to sanitized `login_failed` audit entries with reason `credentials`; evidence cannot safely identify whether the submitted email was absent, the password was wrong, or the account was disabled/unverified. Unverified login was changed to the same generic `401 invalid_credentials` to avoid disclosing verification state. Added responsive TrustGate-branded favicon assets.
+
+| Verification | Result |
+| --- | --- |
+| MongoDB | Port `27028`; credentialed TLS ping with configured CA succeeded; `trustgate-dev` reports writable primary and logical sessions. |
+| FastAPI/Vite | Ports `8000` and `5173` listening after backend restart. Vite proxy target remains `http://127.0.0.1:8000`. |
+| Direct/proxied health and readiness | HTTP 200; readiness reports database available. |
+| Direct/proxied CSRF | HTTP 200; response token matched the Secure, HttpOnly, SameSite=Strict pre-auth cookie. No token values retained. |
+| Unauthenticated protected profile | HTTP 401 `authentication_required` directly and through Vite. |
+| Page shells and favicon | 31 sampled route shells and both branded favicon paths returned HTTP 200. Shell responses do not verify browser rendering. |
+| Regression tests | Backend non-Mongo: 132 passed, 56 deselected. MongoDB suite: 55 passed, 1 optional speech fixture skip, 132 deselected. Frontend: 70 passed. The updated expired-reset-token integration case passed in a focused rerun (1 passed). |
+| Quality checks | Ruff, ESLint and production build passed (3,306 modules). `npm audit` reported zero advisories. `pip-audit` reported no known vulnerabilities for core and development requirements; optional audio auditing remains inconclusive after PyPI timed out and the bounded OSV-backed attempt did not complete. |
+| Browser and provider | Chrome/CDP launch was denied by the available Windows process policy. Browser sign-in, page interactions, real Resend acceptance/delivery/inbox receipt remain unverified. Current live email is disabled and API key/sender are absent. |
+
+Added the [authentication report](AUTHENTICATION_VERIFICATION_REPORT.md), [email delivery guide](EMAIL_DELIVERY_GUIDE.md), [console/network audit](CONSOLE_AND_NETWORK_AUDIT.md), and [manual end-to-end report](MANUAL_END_TO_END_TEST_REPORT.md); updated the README with the root cause and persistent backend startup override. The focused MongoDB test needed `TRUSTGATE_AUTH_DIR` because the original auth directory remains inaccessible, and pytest reports a non-failing warning for the pre-existing cache ACL. No personal password was changed and no real email was sent.
+
+Phase 10 remains partial. Phase 11 and Phase 12 have not started. No commit, push, or merge was made.
+
+## Initial Resend verification checkpoint (superseded later on 2026-12-14)
+
+Inspected backend environment files without printing secret values. After the owner reported saving settings, `backend/.env` was still absent; only `.env.example` files were found. Git confirms the intended path is ignored and untracked. Runtime settings have `ENABLE_LIVE_EMAIL=false`, no Resend key or sender address, and the local `PUBLIC_APP_URL`. The owner reports a dedicated synthetic test account is ready, but its identity is not available locally to select safely. Resend sender authorization could not be checked and no message was sent. Sender status is unknown rather than rejected. Kept live email disabled; no domain was purchased and no paid service was enabled.
+
+FastAPI remains up with `TRUSTGATE_AUTH_DIR=.local/auth-current`. Vite had stopped and was restored through `scripts/dev.ps1 Frontend`. Direct and proxied health/readiness/CSRF returned HTTP 200; MongoDB readiness remained available; unauthenticated protected profile returned HTTP 401. Focused mocked email security/template regression tests passed (4 passed, 8 deselected). Provider acceptance, actual inbox receipt, and manual reset-link/password update remain pending the saved local config and safe test-account targeting. See [EMAIL_DELIVERY_GUIDE.md](EMAIL_DELIVERY_GUIDE.md) and [authentication verification](AUTHENTICATION_VERIFICATION_REPORT.md).
+
+Phase 10 remains partial. Phase 11 and Phase 12 have not started. No commit, push, or merge was made.
+
+## 2026-12-14 live Resend and local authentication follow-up
+
+The actual environment file is `backend/.env` (not the earlier root-level `backend.env` path). It exists, is ignored, and is not tracked. Runtime configuration loads live email enabled, the rotated Resend key, the Resend test sender, and the local Vite public URL without exposing values. The owner confirmed the previously exposed key was revoked and replaced. The authenticated Resend domains endpoint returned HTTP 200 with zero verified domains.
+
+The authorized application's email-verification resend endpoint returned HTTP 200 with the normal generic response, but Resend's request log shows provider HTTP 403: the test sender only allows the Resend account owner's address; sending to other recipients requires a verified domain and a matching sender. A separate synthetic password-reset template sent to Resend's documented sink was accepted with provider HTTP 200, which is simulated delivery and not inbox evidence. The owner selected using the Resend account email for a dedicated app test account and later reported it ready, but an in-memory comparison found no matching account in the local database. Registering that dedicated account in this running app to the permitted mailbox remains the next prerequisite. No password reset or personal password change was performed. See [email delivery guide](EMAIL_DELIVERY_GUIDE.md).
+
+FastAPI runs with the stable `TRUSTGATE_AUTH_DIR` set to `.local/auth-current`; MongoDB `27028`, API `8000`, and Vite `5173` are listening. Direct and proxied health/readiness and CSRF return HTTP 200, the CSRF token matches its secure pre-auth cookie, unauthenticated `/users/me` returns HTTP 401 `authentication_required`, and both branded favicon formats return HTTP 200. The earlier startup failure in available logs is `icacls` access denied (exit 5) followed by wrapper exit 1; no exit code 3 is present in the inspected logs. The latest backend startup logged `api_started`. The Vite proxy target was correct.
+
+Regression checks: backend 132 passed; MongoDB 55 passed and one optional speech-model case skipped; frontend 70 passed on full rerun; Ruff, ESLint, production build (3,306 modules), and `git diff --check` passed. The first full frontend attempt had one intermittent dashboard-heading timeout; the isolated test and subsequent full suite passed. A first backend attempt omitted the required auth-directory override, causing eight ACL errors; the corrected run passed. No application code change was required for the Resend account restriction. Phase 10 remains partial; Phase 11 and Phase 12 have not started. No commit, push, merge, purchase, or paid activation was made.
+
+## 2026-12-14 Forgot Password diagnosis and frontend correction
+
+Traced the unauthenticated flow through the form, CSRF initialization, Vite proxy, FastAPI, MongoDB lookup, and Resend logs. The endpoint is `POST /api/v1/auth/password/forgot`; a correctly CSRF-protected request returned HTTP 200 with the generic accepted status. There is no registered MongoDB account matching Resend's allowed testing recipient, so the account lookup issued no reset token and queued no provider send. The route does not depend on `/users/me`; the anonymous profile request returns the expected 401.
+
+Removed the redundant `users/me` recheck when the CSRF cookie is unchanged, while retaining the recheck if another tab rotated shared session cookies. Added a Forgot Password submit ref guard, accessible pending/error feedback, retention of the email field on errors, and clear-with-generic-success behavior. Automated tests preserve StrictMode, CSRF, and authentication controls.
+
+Validation: backend 132 passed; MongoDB 55 passed and 1 optional audio-model test skipped; frontend 73 passed; Ruff and ESLint passed; production build passed with 3,306 modules. One MongoDB full-run fixed-window rate-limit case failed once, passed in isolation, and passed in the complete rerun. No email was sent for this Forgot Password request, no token was generated, and no password was changed. Chrome authentication and inbox receipt remain manual. Phase 11 has not started; no commit or push was made.
+
+## 2026-12-14 authorized password-reset email accepted
+
+The owner completed registration and verification of the dedicated test account. A private local check confirmed it is active and matches the test recipient Resend permits. The actual Vite-proxied unauthenticated Forgot Password request returned HTTP 200; MongoDB recorded a pending single-use reset token with a 30-minute lifetime; Resend's request log returned HTTP 200 for that message. The reset URL format and TrustGate AI template were checked without exposing the token or recipient. Provider acceptance is confirmed, but inbox arrival and manual reset are not. Waiting for the owner to open the link and set a new synthetic-account passphrase. No password hash/session change has occurred yet.
+
+## Initial Firebase Authentication implementation checkpoint (superseded below) - 2026-12-14
+
+Implemented a configurable Firebase Authentication provider for email/password
+registration and sign-in, email verification and resend, password reset and
+change, and legacy local-account migration. The backend validates Firebase ID
+token signatures, issuer, audience, subject, email, and verification state;
+Firebase ID/refresh tokens stay server-side and TrustGate continues to issue
+its own secure session cookies. Firebase auth flows do not also send Resend
+verification/reset messages. TrustGate-specific custom email notices remain a
+separate optional delivery feature.
+
+Added the Firebase configuration route and reset-completion receipt endpoint,
+Firebase UID storage and index, recognized legacy user validators, action-code
+request validation, provider error sanitization, and configuration/setup
+documentation. Firebase's own hosted pages perform verification and reset;
+TrustGate does not implement a custom email action handler. At this initial
+checkpoint the runtime configuration was incomplete and the old local-auth
+process remained active. The later environment check found the project ID and
+Web API key loaded but the Web App ID still missing; see the final checkpoint.
+
+Verification: backend non-Mongo tests passed `138/138` (`58` MongoDB tests
+deselected); MongoDB tests passed `55`, skipped `1` optional speech-model case,
+and the new mocked Firebase
+registration/verification/reset/password-change/session-revocation and legacy
+account-migration tests passed `2/2`. Frontend
+tests passed `75/75`; Ruff and ESLint passed. The 3,306-module production build
+passed.
+Direct and Vite-proxied health/readiness/CSRF returned HTTP 200 and anonymous
+protected-profile requests returned HTTP 401. Firebase provider calls were
+mocked. No live Firebase email, inbox arrival, or browser sign-in is claimed.
+The preliminary test counts above are superseded by the final regression
+checkpoint below. Phase 10 remains partial. Phase 11 and Phase 12 have not
+started. No commit or push was made.
+
+## Firebase runtime activation and live verification - 2026-12-14
+
+The actual configuration file is the ignored and untracked `backend/.env`; the sibling path `backend.env` does not exist and is not loaded. Safe settings validation confirms auth enabled, `AUTH_PROVIDER=firebase`, all three Firebase web settings present, `PUBLIC_APP_URL=http://localhost:5173`, and exact localhost browser/CORS origins. No secret values were printed. `TRUSTGATE_AUTH_DIR` remains `.local/auth-current`.
+
+The first Firebase backend start returned 503 on auth routes because the app's MongoDB `readWrite` user cannot run `collMod` on recognized legacy validators. Added explicit known migrations for the pre-Firebase user schema and prior auth-token purpose enum, then applied them through the existing `DatabaseStart` admin workflow. Only validators changed; user records were not deleted or rewritten, and the runtime account remains `readWrite` without `collMod`. A clean backend restart logged `api_started`; auth-store initialization and the unique sparse Firebase UID index now pass.
+
+MongoDB, FastAPI, and Vite remain listening on 27028, 8000, and 5173. Direct/proxied health, readiness, CSRF, and Firebase config returned 200; unauthenticated protected profile returned the expected 401. CORS preflight returned 200 direct / 204 through Vite, with exact localhost origin. An untrusted Origin received 403 `csrf_failed`. A real Firebase sign-in request using a reserved synthetic invalid identity returned generic 401 `invalid_credentials`; no account or email was created. Homepage and auth route shells and both branded favicons return 200. No 502 or unexpected 404 appeared in the final probes.
+
+Regression results: backend non-MongoDB 133 passed, 0 failed (60 deselected); MongoDB 59 passed, 0 failed, 1 optional speech-model skip (133 deselected); frontend 75 passed, 0 failed, 0 skipped. Combined: 267 passed, 0 failed, 1 skipped. Ruff, ESLint, production build (3,318 modules), `npm audit` (0 vulnerabilities), `pip-audit` (no known core/development requirement vulnerabilities), secret scan, and `git diff --check` passed. The build has a non-blocking large-chunk advisory. Email/password success, registration, email verification/reset, inbox receipt, Google popup, live session revocation, and Chrome Console/Network remain pending manual account actions. Windows process policy blocked opening the browser from this session; open `http://localhost:5173` in Chrome. Phase 10 remains partial. Phase 11 and Phase 12 have not started. No commit, push, merge, or purchase was made.
+
+## Google popup resolver fix - 2026-12-14
+
+The owner provided the Chrome error `auth/argument-error`. The installed Firebase SDK requires a popup resolver for `signInWithPopup`; the app's explicit `initializeAuth` configuration had omitted it. Added `browserPopupRedirectResolver` to auth initialization and passed it explicitly to `signInWithPopup`, including the hot-reload case. The anonymous account restore now skips `/users/me` when no authenticated CSRF cookie exists, removing the misleading signed-out 401 from the page without changing server authorization.
+
+Frontend regression: 77 passed; backend non-MongoDB: 133 passed. MongoDB full suite: 58 passed, 1 failed, 1 optional skip; the failed combined video-evidence test passed when rerun alone. Ruff, ESLint, build, and whitespace check passed. In the owner's next Chrome attempt, Google popup selection reached `/api/v1/auth/google` and returned expected 409 `account_linking_required` because a TrustGate account already uses that email. The UI now requests the existing TrustGate password to prove ownership before linking. That password has not been entered; account migration and dashboard session remain pending. Phase 10 remains partial; Phase 11/12 have not started. No commit or push was made.
+
+## Google one-time account-linking follow-up - 2026-12-14
+
+The screenshot's HTTP 409 is caused by a verified Google UID that is not yet mapped in MongoDB while the same normalized email already belongs to a legacy password profile. This is the expected secure pre-link decision; the owner had not completed the form, so no successful browser login or post-link regression was observed. A second frontend issue was found by inspection: if Firebase first required linking a password provider, the client linked the provider but did not invoke the backend legacy migration after the next 409. That path now migrates the existing profile after its password check. Existing mapped Google UIDs continue directly through `/auth/google`; conflicting UIDs receive `firebase_identity_conflict` and are never automatically merged by email.
+
+The one-time form now identifies and locks the Google email, explains that the current profile and its records are retained, provides Forgot Password and cancel actions, and prevents duplicate submissions with a loading state. Firebase UID mapping remains transactional and unique. Regression coverage proves a new account and a migrated profile each complete five logout/Google-sign-in cycles with a stable MongoDB user ID; it also proves legacy incident history remains accessible, duplicate profiles are not created, pre-migration sessions are revoked, and conflicting UIDs stay isolated.
+
+Latest complete checks: backend non-Mongo **133 passed**; MongoDB **60 passed, 1 optional speech-model skip**; frontend **77 passed**; Ruff and ESLint passed; Vite production build passed with the existing large-chunk warning; `git diff --check` passed. The first frontend run reported one timing-sensitive audio-history test failure (76 passed); it passed in isolation and in the full rerun (77 passed). The complete serial MongoDB run passed the previously intermittent video test. FastAPI was restarted with `TRUSTGATE_AUTH_DIR=.local/auth-current`; MongoDB, FastAPI, and Vite each have one listener on 27028, 8000, and 5173. Direct/proxied health, readiness, CSRF, and Firebase config returned HTTP 200; anonymous protected profile returned expected HTTP 401; favicon SVG and ICO returned HTTP 200.
+
+Live real Google sign-in, the owner's one-time password entry, five Chrome login cycles, and browser persistence after refresh/restart remain pending manual verification. Synthetic automated tests are not proof of successful browser authentication. Phase 10 remains partial; Phase 11 and Phase 12 remain pending. No commit, push, or phase advance was made.

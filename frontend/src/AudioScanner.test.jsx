@@ -149,7 +149,9 @@ test('history links load authorized audio analysis using the existing incident d
 test('anonymous visitors cannot request audio availability or upload', async () => {
   const fetcher = visit('/audio', () => reply(403, {}), false)
   await screen.findByRole('heading', { name: 'Sign in' })
-  expect(fetcher.mock.calls.every(([url]) => url.endsWith('/users/me'))).toBe(true)
+  const urls = fetcher.mock.calls.map(([url]) => url)
+  expect(urls.every((url) => url.endsWith('/users/me') || url.endsWith('/auth/firebase-config'))).toBe(true)
+  expect(urls.some((url) => url.includes('/analysis/audio'))).toBe(false)
 })
 
 test('refreshes an expired access session before uploading multipart audio', async () => {

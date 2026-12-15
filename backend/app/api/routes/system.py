@@ -28,8 +28,14 @@ async def integrations(_owner: Owner, service: Service, request: Request) -> dic
     contact_mode = verification.contact_transport_mode if verification else "disabled"
     return {
         "email": {
-            "status": "configured" if service.email.configured else "unavailable",
-            "verification": "not_tested",
+            "status": "unavailable",
+            "verification": "not_available",
+            "accountAuthentication": service.settings.auth_provider,
+        },
+        "authentication": {
+            "provider": service.settings.auth_provider,
+            "status": "configured" if service.firebase is not None else "unavailable",
+            "google": "configured" if service.firebase is not None else "unavailable",
         },
         "gemini": {
             "status": "configured" if gemini and gemini.configured else "unavailable",
@@ -37,10 +43,8 @@ async def integrations(_owner: Owner, service: Service, request: Request) -> dic
         },
         "trustedContacts": {
             "mode": contact_mode,
-            "status": "synthetic_only" if contact_mode == "demo" else (
-                "configured" if contact_mode == "email" else "unavailable"
-            ),
-            "deliveryEvents": "configured" if contact_mode == "email" else "unavailable",
+            "status": "synthetic_only" if contact_mode == "demo" else "unavailable",
+            "deliveryEvents": "unavailable",
             "verification": "not_tested",
         },
     }

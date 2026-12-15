@@ -18,16 +18,16 @@ The owner timeline and report read persisted, retained audit records scoped to t
 
 Contact confirmation is advisory evidence only. A denial, credential disclosure, failed/unknown delivery, unavailable contact, stale record, expiry, or cancellation cannot be overridden by the contact. The owner must reauthenticate for a separate review, and that review changes only the simulated payment record. No real financial rail is connected.
 
-Gemini output and any experimental media result do not set this workflow's financial authority. Demo delivery and live email delivery are distinct transport modes; a capability is usable only while its recorded transport matches the current enabled mode.
+Gemini output and experimental media do not set this workflow financial authority. Local contact requests use the isolated synthetic inbox; external trusted-contact delivery is unavailable.
 
 ## Operations and limits
 
 - Use short-lived, purpose- and request-bound, single-use capabilities. Never log or persist raw links.
-- The API clears volatile demo messages and revokes pending demo requests after restart. A live email send left in an unknown state after interruption fails closed.
-- Resend webhooks use the untouched request body, signature and timestamp validation, event-ID deduplication, and a 64 KiB body cap. Only sanitized event metadata and provider IDs are retained; raw payloads are not.
-- Contact change/revocation invalidates pending links. Email mode requires prior recipient permission, disabled open/click tracking, and signed delivery-event configuration. The owner remains responsible for confirming mailbox receipt.
+- The API clears volatile demo messages and revokes pending demo requests after restart. External contact email is unavailable; no provider send is attempted.
+- No external email webhook endpoint is configured. Historical provider metadata is retained for records, while current contact actions use the synthetic demo transport only.
+- Contact change or revocation invalidates pending links. The demo contact must explicitly consent and the owner must separately review only the simulator state.
 - Contact encryption currently derives its subkey from the local authentication digest secret. This is suitable only for the local prototype; an independent managed key and rotation lifecycle are future deployment requirements.
-- The current app accepts only `development` and `test`. No public production deployment, public HTTPS callback, independent recipient delivery, or complete Chrome walkthrough has been verified for this checkpoint.
+- The current app accepts only development and test operation. No production deployment or complete current Chrome walkthrough has been verified.
 
 ## Evidence covered by automated tests
 

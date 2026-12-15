@@ -35,18 +35,6 @@ CONTACT_VALIDATOR = schema(
     ),
 )
 
-RESEND_EVENT_VALIDATOR = schema(
-    {
-        "_id": STRING,
-        "event_type": STRING,
-        "email_id": STRING,
-        "event_at": DATE,
-        "received_at": DATE,
-        "purge_at": DATE,
-        "schema_version": INT,
-    }
-)
-
 VERIFICATION_VALIDATOR = schema(
     {
         "_id": OID,
@@ -109,7 +97,6 @@ class VerificationStore:
         prefix = self.auth.prefix
         self.contacts = self.auth.database[f"{prefix}contacts"]
         self.requests = self.auth.database[f"{prefix}verification_requests"]
-        self.resend_events = self.auth.database[f"{prefix}resend_webhook_events"]
         self._lock = Lock()
         self._initialized = False
 
@@ -124,9 +111,6 @@ class VerificationStore:
             )
             await ensure_validated_collection(
                 self.auth.database, self.requests.name, VERIFICATION_VALIDATOR
-            )
-            await ensure_validated_collection(
-                self.auth.database, self.resend_events.name, RESEND_EVENT_VALIDATOR
             )
             await self.contacts.create_index(
                 [("owner_id", 1), ("destination_digest", 1)],
@@ -204,8 +188,5 @@ class VerificationStore:
                 unique=True,
                 partialFilterExpression={"request_key_digest": {"$exists": True}},
                 name="verification_request_idempotency",
-            )
-            await self.resend_events.create_index(
-                "purge_at", expireAfterSeconds=0, name="resend_event_ttl"
             )
             self._initialized = True

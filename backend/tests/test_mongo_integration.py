@@ -20,7 +20,7 @@ pytestmark = pytest.mark.mongodb
 def mongo_settings() -> Settings:
     if os.environ.get("TRUSTGATE_RUN_MONGODB_INTEGRATION") != "1":
         pytest.skip("Local MongoDB integration requires explicit opt-in.")
-    settings = Settings(app_env="test", enable_live_email=False, enable_gemini=False)
+    settings = Settings(app_env="test", enable_gemini=False)
     assert_mongo_test_target(settings)
     return settings
 

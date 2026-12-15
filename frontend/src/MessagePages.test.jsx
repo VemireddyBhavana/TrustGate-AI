@@ -17,6 +17,7 @@ const fixture = { id: 'incident-example', source: 'sms', createdAt: '2026-12-09T
 const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, headers: { get: () => null } })
 
 function visit(path, handler, signedIn = true) {
+  vi.spyOn(document, 'cookie', 'get').mockReturnValue(signedIn ? '__Host-tg-csrf=test-token' : '')
   const fetcher = vi.fn((url, options) => {
     if (url.endsWith('/users/me')) return Promise.resolve(reply(signedIn ? 200 : 401, signedIn ? { displayName: 'Fixture owner' } : {}))
     return Promise.resolve(handler(url, options))

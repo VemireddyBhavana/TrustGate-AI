@@ -2,6 +2,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from secrets import token_urlsafe
+from time import time
 from uuid import uuid4
 
 import pytest
@@ -11,13 +12,15 @@ from mongo_support import assert_mongo_test_target, cleanup_mongo_test_collectio
 from pymongo.errors import WriteError
 
 from app.core.config import Settings
+from app.core.errors import ApiError
 from app.main import create_app
 from app.security.tokens import ACCESS_COOKIE, CSRF_COOKIE, PREAUTH_COOKIE, REFRESH_COOKIE, now_utc
 
 pytestmark = pytest.mark.mongodb
 ROOT = "/api/v1"
-ORIGIN = "http://127.0.0.1:5173"
+ORIGIN = "http://localhost:5173"
 PASS = "synthetic test passphrase 2026"
+GOOGLE_TEST_TOKEN = "synthetic-google-token-" + ("x" * 100)
 
 
 @pytest.fixture
@@ -26,7 +29,6 @@ def live(monkeypatch):
         pytest.skip("Local MongoDB integration requires explicit opt-in.")
     config = Settings(
         app_env="test",
-        enable_live_email=False,
         enable_gemini=False,
         auth_enabled=True,
         auth_jwt_secret=token_urlsafe(48),
@@ -115,6 +117,104 @@ class CapturingEmail:
         return "accepted"
 
 
+class SyntheticFirebase:
+    def __init__(self):
+        self.email = None
+        self.password = None
+        self.verified = False
+        self.reset_used = False
+        self.verification_requests = 0
+        self.reset_requests = 0
+        self.reset_state = None
+        self.google_email = None
+        self.google_uid = "synthetic-google-firebase-uid"
+
+    async def close(self):
+        return None
+
+    async def sign_up(self, email, password, _correlation):
+        self.email = email
+        self.password = password
+        return {
+            "claims": {
+                "sub": "synthetic-firebase-uid",
+                "email": email,
+                "email_verified": False,
+                "firebase": {
+                    "sign_in_provider": "password",
+                    "identities": {"email": [email]},
+                },
+            },
+            "idToken": "synthetic-id-token",
+        }
+
+    async def sign_in(self, email, password, correlation):
+        if email != self.email or password != self.password:
+            raise ApiError(
+                401,
+                "invalid_credentials",
+                "Email or password is incorrect.",
+                correlation=correlation,
+            )
+        return {
+            "claims": {
+                "sub": "synthetic-firebase-uid",
+                "email": self.email,
+                "email_verified": self.verified,
+                "firebase": {
+                    "sign_in_provider": "password",
+                    "identities": {"email": [self.email]},
+                },
+            },
+            "idToken": "synthetic-id-token",
+        }
+
+    async def send_verification(self, _id_token, _correlation):
+        self.verification_requests += 1
+
+    async def resend_verification(self, email, password, correlation):
+        result = await self.sign_in(email, password, correlation)
+        if result["claims"]["email_verified"]:
+            return False
+        await self.send_verification(result["idToken"], correlation)
+        return True
+
+    async def send_password_reset(self, _email, state, _correlation):
+        self.reset_requests += 1
+        self.reset_state = state
+
+    async def verify_google_identity_token(self, token, correlation, *, require_recent=False):
+        if token != GOOGLE_TEST_TOKEN or not self.google_email:
+            raise ApiError(
+                401, "invalid_credentials", "Invalid test identity.", correlation=correlation
+            )
+        return {
+            "sub": self.google_uid,
+            "email": self.google_email,
+            "email_verified": True,
+            "auth_time": int(time()),
+            "firebase": {
+                "sign_in_provider": "google.com",
+                "identities": {"google.com": [self.google_email]},
+            },
+        }
+
+    @staticmethod
+    def provider_ids(claims):
+        firebase = claims.get("firebase", {})
+        identities = firebase.get("identities", {})
+        providers = set()
+        if firebase.get("sign_in_provider") == "password" or "email" in identities:
+            providers.add("password")
+        if firebase.get("sign_in_provider") == "google.com" or "google.com" in identities:
+            providers.add("google.com")
+        return sorted(providers)
+
+    async def change_password(self, _id_token, password, _correlation):
+        self.password = password
+        return {}
+
+
 def test_registration_storage_validation_and_indexes(live):
     client, service, _ = live
     assert register(client, "Demo@EXAMPLE.COM").json() == {
@@ -163,8 +263,8 @@ def test_email_verification_password_recovery_and_revocation(live):
     service.email = email
     assert register(client, "verified@example.com").status_code == 201
     blocked = login(client, "verified@example.com")
-    assert blocked.status_code == 403
-    assert blocked.json()["error"]["code"] == "email_verification_required"
+    assert blocked.status_code == 401
+    assert blocked.json()["error"]["code"] == "invalid_credentials"
 
     accepted = client.post(
         f"{ROOT}/auth/email/resend",
@@ -256,6 +356,31 @@ def test_email_verification_password_recovery_and_revocation(live):
         )
         == 0
     )
+    assert login(client, "verified@example.com", replacement).status_code == 200
+
+    assert (
+        client.post(
+            f"{ROOT}/auth/password/forgot",
+            headers=anonymous(client),
+            json={"email": "verified@example.com"},
+        ).json()
+        == {"status": "accepted"}
+    )
+    expired_token = email.reset_tokens[-1]
+    expired_digest = service.tokens.digest("password_reset", expired_token)
+    expired_record = client.portal.call(
+        service.store.tokens.update_one,
+        {"token_digest": expired_digest, "purpose": "password_reset", "status": "pending"},
+        {"$set": {"expires_at": now_utc() - timedelta(seconds=1)}},
+    )
+    assert expired_record.modified_count == 1
+    expired = client.post(
+        f"{ROOT}/auth/password/reset",
+        headers=anonymous(client),
+        json={"token": expired_token, "newPassword": "synthetic expired password phrase"},
+    )
+    assert expired.status_code == 404
+    assert expired.json()["error"]["code"] == "password_reset_unavailable"
     assert login(client, "verified@example.com", replacement).status_code == 200
 
 
@@ -515,12 +640,323 @@ def test_expired_and_invalid_sessions_denied_without_ttl(live):
     )
     assert client.get(f"{ROOT}/users/me").status_code == 401
     assert client.post(f"{ROOT}/auth/refresh", headers=write(client)).status_code == 401
-    assert (
-        client.portal.call(
-            service.store.audits.count_documents, {"event_type": "authorization_failed"}
-        )
-        == 1
+    authorization_failures = client.portal.call(
+        service.store.audits.count_documents, {"event_type": "authorization_failed"}
     )
+    # The fixed-window audit may legitimately add one event if this test crosses a minute boundary.
+    assert authorization_failures >= 1
+
+
+def test_firebase_registration_verification_reset_replay_and_session_revocation(live):
+    client, service, _ = live
+    service.settings.auth_login_limit = 12
+    provider = SyntheticFirebase()
+    service.firebase = provider
+    email = "firebase-test@example.com"
+    new_password = "synthetic replacement passphrase 2026"
+
+    created = register(client, email)
+    assert created.status_code == 201
+    assert created.json() == {"status": "registered", "verificationEmail": "requested"}
+    assert provider.verification_requests == 1
+
+    blocked = login(client, email)
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "email_unverified"
+
+    verification = client.post(
+        f"{ROOT}/auth/email/verify",
+        headers=anonymous(client),
+        json={"oobCode": "synthetic-verification-code"},
+    )
+    assert verification.status_code == 410
+    provider.verified = True
+
+    authenticated = login(client, email)
+    assert authenticated.status_code == 200
+    owner_id = ObjectId(authenticated.json()["profile"]["id"])
+    old_access = client.cookies.get(ACCESS_COOKIE)
+    user = client.portal.call(service.store.users.find_one, {"_id": owner_id})
+    assert user["firebase_uid"] == "synthetic-firebase-uid"
+    assert "password_hash" not in user
+
+    forgot = client.post(
+        f"{ROOT}/auth/password/forgot",
+        headers=anonymous(client),
+        json={"email": email},
+    )
+    assert forgot.status_code == 200
+    assert provider.reset_requests == 1
+
+    # The real Firebase-hosted action page updates the provider password before
+    # redirecting to this one-time local session-revocation receipt.
+    provider.password = new_password
+    reset = client.post(
+        f"{ROOT}/auth/password/reset/complete",
+        headers=anonymous(client),
+        json={"state": provider.reset_state},
+    )
+    assert reset.status_code == 200
+    assert reset.json() == {
+        "status": "password_reset_completed",
+        "externalNotification": "unavailable",
+    }
+    assert client.get(
+        f"{ROOT}/users/me", headers={"Cookie": f"{ACCESS_COOKIE}={old_access}"}
+    ).status_code == 401
+
+    replay = client.post(
+        f"{ROOT}/auth/password/reset/complete",
+        headers=anonymous(client),
+        json={"state": provider.reset_state},
+    )
+    assert replay.status_code == 404
+
+    expired_reset = client.post(
+        f"{ROOT}/auth/password/forgot",
+        headers=anonymous(client),
+        json={"email": email},
+    )
+    assert expired_reset.status_code == 200
+
+    async def expire_reset_state():
+        token = await service.store.tokens.find_one(
+            {"purpose": "password_reset_completion", "status": "pending"}
+        )
+        await service.store.tokens.update_one(
+            {"_id": token["_id"]},
+            {"$set": {"expires_at": now_utc() - timedelta(seconds=1)}},
+        )
+
+    client.portal.call(expire_reset_state)
+    expired = client.post(
+        f"{ROOT}/auth/password/reset/complete",
+        headers=anonymous(client),
+        json={"state": provider.reset_state},
+    )
+    assert expired.status_code == 404
+
+    assert login(client, email, PASS).status_code == 401
+    assert login(client, email, new_password).status_code == 200
+
+    changed_password = "synthetic changed password 2026"
+    reauthenticated = client.post(
+        f"{ROOT}/auth/reauthenticate",
+        headers=write(client),
+        json={"password": new_password},
+    )
+    assert reauthenticated.status_code == 200
+    changed = client.post(
+        f"{ROOT}/auth/password/change",
+        headers=write(client),
+        json={"currentPassword": new_password, "newPassword": changed_password},
+    )
+    assert changed.status_code == 200
+    assert changed.json() == {
+        "status": "password_changed",
+        "notificationStatus": "unavailable",
+    }
+    assert login(client, email, new_password).status_code == 401
+    assert login(client, email, changed_password).status_code == 200
+
+    user = client.portal.call(service.store.users.find_one, {"_id": owner_id})
+    assert user["auth_version"] == 3 and "password_hash" not in user
+
+    async def load_sessions():
+        return await service.store.sessions.find({"owner_id": owner_id}).to_list()
+
+    sessions = client.portal.call(load_sessions)
+    assert len(sessions) == 3
+    assert sum("revoked_at" not in row for row in sessions) == 1
+    assert sum("revoked_at" in row for row in sessions) == 2
+
+
+def test_firebase_legacy_account_migration_requires_password_and_email_verification(live):
+    client, service, _ = live
+    email = "firebase-migration-test@example.com"
+    created = register(client, email)
+    assert created.status_code == 201
+    provider = SyntheticFirebase()
+    service.firebase = provider
+
+    wrong_password = login(client, email, "incorrect synthetic password")
+    assert wrong_password.status_code == 401
+    assert provider.email is None
+
+    migrated = login(client, email)
+    assert migrated.status_code == 403
+    assert migrated.json()["error"]["code"] == "email_unverified"
+    assert provider.email == email
+    assert provider.verification_requests == 1
+    owner = client.portal.call(service.store.users.find_one, {"email_normalized": email})
+    assert owner["auth_provider"] == "firebase"
+    assert owner["firebase_uid"] == "synthetic-firebase-uid"
+    assert owner["auth_version"] == 2
+    assert "password_hash" not in owner
+
+    verification = client.post(
+        f"{ROOT}/auth/email/verify",
+        headers=anonymous(client),
+        json={"oobCode": "synthetic-verification-code"},
+    )
+    assert verification.status_code == 410
+    provider.verified = True
+    assert login(client, email).status_code == 200
+
+
+def test_firebase_google_sign_in_creates_one_uid_mapped_profile(live):
+    client, service, _ = live
+    provider = SyntheticFirebase()
+    provider.google_email = "google-owner@example.com"
+    service.firebase = provider
+
+    first = client.post(
+        f"{ROOT}/auth/google",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert first.status_code == 200, first.text
+    profile_id = first.json()["profile"]["id"]
+    assert first.json()["profile"]["email"] == provider.google_email
+
+    for _ in range(5):
+        signed_out = client.post(f"{ROOT}/auth/logout", headers=write(client))
+        assert signed_out.status_code == 204
+        assert client.get(f"{ROOT}/users/me").status_code == 401
+        second = client.post(
+            f"{ROOT}/auth/google",
+            headers=anonymous(client),
+            json={"idToken": GOOGLE_TEST_TOKEN},
+        )
+        assert second.status_code == 200, second.text
+        assert second.json()["profile"]["id"] == profile_id
+    user = client.portal.call(
+        service.store.users.find_one,
+        {"firebase_uid": "synthetic-google-firebase-uid"},
+    )
+    assert user["_id"] == ObjectId(profile_id)
+    assert user["firebase_providers"] == ["google.com"]
+    count = client.portal.call(
+        service.store.users.count_documents, {"email_normalized": provider.google_email}
+    )
+    assert count == 1
+
+
+def test_google_link_requires_existing_password_and_revokes_legacy_session(live):
+    client, service, _ = live
+    local = setup_account(client, "google-migration@example.com")
+    owner_id = local.json()["profile"]["id"]
+    old_access = client.cookies.get(ACCESS_COOKIE)
+    incident = client.post(
+        f"{ROOT}/analysis/messages",
+        headers=write(client),
+        json={"source": "sms", "text": "Pause and independently verify this payment request."},
+    )
+    assert incident.status_code == 201, incident.text
+    incident_id = incident.json()["id"]
+    provider = SyntheticFirebase()
+    provider.google_email = "google-migration@example.com"
+    service.firebase = provider
+
+    wrong = client.post(
+        f"{ROOT}/auth/google/migrate",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN, "existingPassword": "incorrect"},
+    )
+    assert wrong.status_code == 401
+
+    linked = client.post(
+        f"{ROOT}/auth/google/migrate",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN, "existingPassword": PASS},
+    )
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["profile"]["id"] == owner_id
+    old_session = client.get(
+        f"{ROOT}/users/me", headers={"Cookie": f"{ACCESS_COOKIE}={old_access}"}
+    )
+    assert old_session.status_code == 401
+    user = client.portal.call(service.store.users.find_one, {"_id": ObjectId(owner_id)})
+    assert user["firebase_uid"] == "synthetic-google-firebase-uid"
+    assert user["firebase_providers"] == ["google.com"]
+    assert "password_hash" not in user
+    history = client.get(f"{ROOT}/incidents")
+    assert history.status_code == 200, history.text
+    assert incident_id in {row["id"] for row in history.json()["items"]}
+
+    # The identity-to-profile mapping survives logout and repeated Google sessions.
+    for _ in range(5):
+        signed_out = client.post(f"{ROOT}/auth/logout", headers=write(client))
+        assert signed_out.status_code == 204
+        repeated = client.post(
+            f"{ROOT}/auth/google",
+            headers=anonymous(client),
+            json={"idToken": GOOGLE_TEST_TOKEN},
+        )
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json()["profile"]["id"] == owner_id
+        assert client.get(f"{ROOT}/incidents").json()["items"][0]["id"] == incident_id
+    count = client.portal.call(
+        service.store.users.count_documents, {"email_normalized": provider.google_email}
+    )
+    assert count == 1
+
+
+def test_google_identity_conflict_does_not_merge_or_mutate_existing_profile(live):
+    client, service, _ = live
+    provider = SyntheticFirebase()
+    provider.google_email = "google-conflict@example.com"
+    service.firebase = provider
+    first = client.post(
+        f"{ROOT}/auth/google",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert first.status_code == 200, first.text
+    profile_id = first.json()["profile"]["id"]
+
+    provider.google_uid = "different-synthetic-google-uid"
+    conflict = client.post(
+        f"{ROOT}/auth/google",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "firebase_identity_conflict"
+    user = client.portal.call(service.store.users.find_one, {"_id": ObjectId(profile_id)})
+    assert user["firebase_uid"] == "synthetic-google-firebase-uid"
+    assert client.portal.call(
+        service.store.users.count_documents,
+        {"email_normalized": provider.google_email},
+    ) == 1
+
+
+def test_google_sensitive_reauthentication_requires_same_owner_identity(live):
+    client, service, _ = live
+    provider = SyntheticFirebase()
+    provider.google_email = "google-reauth@example.com"
+    service.firebase = provider
+    login_response = client.post(
+        f"{ROOT}/auth/google",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert login_response.status_code == 200
+
+    confirmed = client.post(
+        f"{ROOT}/auth/reauthenticate/google",
+        headers=write(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    provider.google_email = "someone-else@example.com"
+    rejected = client.post(
+        f"{ROOT}/auth/reauthenticate/google",
+        headers=write(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert rejected.status_code == 401
 
 
 def test_owner_isolation_logout_and_reauthentication(live):

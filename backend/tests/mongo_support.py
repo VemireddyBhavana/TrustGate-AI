@@ -14,7 +14,6 @@ TEST_COLLECTION_SUFFIXES = frozenset(
         "risk_assessments",
         "contacts",
         "verification_requests",
-        "resend_webhook_events",
         "video_uploads",
         "video_jobs",
         "video_worker_jobs",

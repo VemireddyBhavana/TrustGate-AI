@@ -37,13 +37,12 @@ def video_app(tmp_path):
         pytest.skip("Video integration requires the configured local FFmpeg tools.")
     config = Settings(
         app_env="test",
-        enable_live_email=False,
         enable_gemini=False,
         auth_enabled=True,
         auth_jwt_secret=token_urlsafe(48),
         auth_digest_secret=token_urlsafe(48),
-        auth_browser_origins=["http://127.0.0.1:5173"],
-        cors_allowed_origins=["http://127.0.0.1:5173"],
+        auth_browser_origins=["http://localhost:5173"],
+        cors_allowed_origins=["http://localhost:5173"],
         enable_audio_analysis=True,
         audio_ffmpeg_path=ffmpeg,
         audio_ffprobe_path=ffprobe,

@@ -140,6 +140,13 @@ button:disabled { cursor: not-allowed; }
 .auth-main > .account-panel { width: min(100%, 490px); margin: 0; padding: clamp(1.45rem, 4.5vw, 2.55rem); }
 .auth-mobile-brand { display: none; }
 .auth-main form .retry-button { width: 100%; }
+.google-divider { display: flex; align-items: center; gap: .8rem; color: var(--muted); font-size: .88rem; }
+.google-divider::before, .google-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }
+.google-signin { display: flex; min-height: 46px; align-items: center; justify-content: center; gap: .7rem; padding: .65rem 1rem; color: var(--text); border: 1px solid var(--line-strong); border-radius: 9px; background: #101b2d; font-weight: 650; cursor: pointer; }
+.google-signin:hover:enabled { background: #1a2a43; border-color: var(--cyan); }
+.google-signin:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
+.google-signin:disabled { opacity: .65; cursor: wait; }
+.google-mark { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; color: #4285f4; background: #fff; font: 800 15px Arial, sans-serif; }
 .auth-main h1 { letter-spacing: -.045em; font-size: clamp(2rem, 4.5vw, 2.75rem); font-weight: 710; }
 .password-control button { min-height: 44px; min-width: 48px; display: grid; place-items: center; }
 

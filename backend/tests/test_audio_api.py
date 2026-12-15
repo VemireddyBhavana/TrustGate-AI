@@ -29,7 +29,6 @@ def audio_app(tmp_path):
     pytest.importorskip("python_multipart")
     config = Settings(
         app_env="test",
-        enable_live_email=False,
         enable_gemini=False,
         auth_enabled=True,
         auth_jwt_secret=token_urlsafe(48),

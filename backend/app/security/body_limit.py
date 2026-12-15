@@ -6,7 +6,6 @@ from app.core.errors import safe_error
 class AuthRequestLimits:
     def __init__(self, app, prefix: str):
         self.app = app
-        self.webhook = f"{prefix}/webhooks/resend"
         self.prefixes = (
             f"{prefix}/auth/",
             f"{prefix}/users/",
@@ -20,7 +19,6 @@ class AuthRequestLimits:
             f"{prefix}/verifications/",
             f"{prefix}/public/verification/",
             f"{prefix}/public/demo-inbox",
-            self.webhook,
         )
         self.collections = {
             f"{prefix}/dashboard",
@@ -55,7 +53,7 @@ class AuthRequestLimits:
             return
         if scope["method"] in {"POST", "PATCH", "DELETE"}:
             path = scope["path"].rstrip("/")
-            limit = 65_536 if path == self.webhook else 32_768 if path == self.messages else 8192
+            limit = 32_768 if path == self.messages else 8192
             body = bytearray()
             while True:
                 chunk = await receive()

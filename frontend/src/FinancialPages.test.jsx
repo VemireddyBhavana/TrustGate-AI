@@ -101,5 +101,9 @@ test('history shows a service error without rendering an empty success', async (
 test('anonymous navigation makes no protected finance request', async () => {
   const fetcher = visit('/simulations', () => response(401, {}), false)
   await screen.findByRole('heading', { name: 'Sign in' })
-  await waitFor(() => expect(fetcher.mock.calls.every(([url]) => url.endsWith('/users/me'))).toBe(true))
+  await waitFor(() => {
+    const urls = fetcher.mock.calls.map(([url]) => url)
+    expect(urls.every((url) => url.endsWith('/users/me') || url.endsWith('/auth/firebase-config'))).toBe(true)
+    expect(urls.some((url) => url.includes('/simulations') || url.includes('/beneficiaries'))).toBe(false)
+  })
 })

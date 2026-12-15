@@ -4,6 +4,7 @@ export class AuthError extends Error {
   constructor(status, code, retryAfter) {
     super(code)
     this.status = status
+    this.code = code
     this.retryAfter = retryAfter
   }
 }
@@ -44,17 +45,20 @@ const locked = (work) => navigator.locks ? navigator.locks.request('trustgate-au
 let refreshing
 
 export function loadProfile() {
+  const observedCsrf = sessionCsrf()
   return request('/users/me').catch((error) => {
     if (error.status !== 401 || !sessionCsrf()) throw error
     refreshing ??= locked(async () => {
-      // Another window may have finished rotating the browser's shared cookies.
-      try {
-        return await request('/users/me')
-      } catch (current) {
-        if (current.status !== 401) throw current
-      }
       const csrf = sessionCsrf()
       if (!csrf) throw new AuthError(401, 'authentication_required')
+      // Recheck only if another window changed the shared session cookies while this request ran.
+      if (csrf !== observedCsrf) {
+        try {
+          return await request('/users/me')
+        } catch (current) {
+          if (current.status !== 401) throw current
+        }
+      }
       return (await request('/auth/refresh', { method: 'POST', csrf })).profile
     }).finally(() => { refreshing = undefined })
     return refreshing
@@ -70,10 +74,27 @@ function submitAnonymous(path, payload) {
 
 export const registerAccount = (payload) => submitAnonymous('/auth/register', payload)
 export const signIn = (payload) => submitAnonymous('/auth/login', payload)
-export const verifyEmail = (token) => submitAnonymous('/auth/email/verify', { token })
-export const resendEmailVerification = (email) => submitAnonymous('/auth/email/resend', { email })
+export const reauthenticateWithGoogle = (idToken) => locked(() => request(
+  '/auth/reauthenticate/google',
+  { method: 'POST', payload: { idToken }, csrf: sessionCsrf() },
+))
+export const exchangeGoogleIdentity = (idToken) => submitAnonymous('/auth/google', { idToken })
+export const migrateGoogleIdentity = (idToken, existingPassword) => submitAnonymous(
+  '/auth/google/migrate', { idToken, existingPassword },
+)
+export const verifyEmail = (code, firebase = false) => submitAnonymous(
+  '/auth/email/verify', firebase ? { oobCode: code } : { token: code },
+)
+export const resendEmailVerification = (email, password) => submitAnonymous(
+  '/auth/email/resend', { email, ...(password ? { password } : {}) },
+)
 export const requestPasswordReset = (email) => submitAnonymous('/auth/password/forgot', { email })
-export const resetPassword = (token, newPassword) => submitAnonymous('/auth/password/reset', { token, newPassword })
+export const completePasswordReset = (state) => submitAnonymous(
+  '/auth/password/reset/complete', { state },
+)
+export const resetPassword = (code, newPassword, firebase = false) => submitAnonymous(
+  '/auth/password/reset', firebase ? { oobCode: code, newPassword } : { token: code, newPassword },
+)
 export const signOut = () => locked(() => request('/auth/logout', { method: 'POST', csrf: sessionCsrf() }))
 
 export async function protectedRequest(path, options = {}) {

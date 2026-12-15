@@ -4,24 +4,18 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-import resend
 from bson import ObjectId
 
 from app.core.config import Settings
 from app.schemas.explanations import GeneratedExplanation
-from app.schemas.verification import ContactInput
-from app.services.email import ResendEmailService
+from app.services.email import UnavailableEmailService
 from app.services.gemini import GeminiExplanationService, question_topic, safe_findings
-from app.services.verification import VerificationService
 
 
 def settings(**overrides):
     return Settings(
         _env_file=None,
         **{
-            "enable_live_email": True,
-            "resend_api_key": "synthetic-resend-key",
-            "resend_from_address": "security@example.com",
             "enable_gemini": True,
             "gemini_api_key": "synthetic-gemini-key",
         }
@@ -29,116 +23,15 @@ def settings(**overrides):
     )
 
 
-def test_resend_uses_server_credentials_and_provider_acceptance(monkeypatch):
-    calls = []
-
-    async def send(params, options):
-        calls.append((params, options))
-        return {"id": "synthetic-email-id"}
-
-    monkeypatch.setattr(resend.Emails, "send_async", send)
-    monkeypatch.setattr(resend, "api_key", None, raising=False)
-    service = ResendEmailService(settings())
-    status = asyncio.run(
-        service.send_verification(
-            "recipient@example.com",
-            "<Synthetic Owner>",
-            "A" * 43,
-            "verify/synthetic-record",
-            "a" * 32,
-        )
-    )
-    assert status == "accepted"
-    params, options = calls[0]
-    assert params["to"] == ["recipient@example.com"]
-    assert params["from"] == "TrustGate AI <security@example.com>"
-    assert "&lt;Synthetic Owner&gt;" in params["html"]
-    assert "http://127.0.0.1:5173/verify-email#token=" in params["text"]
-    assert options == {"idempotency_key": "verify/synthetic-record"}
-    assert resend.api_key == "synthetic-resend-key"
-
-
-def test_resend_reports_unavailable_and_failed_without_faking_acceptance(monkeypatch):
-    async def send(*_args, **_kwargs):
-        raise httpx.ConnectError("synthetic transport failure")
-
-    monkeypatch.setattr(resend.Emails, "send_async", send)
-    service = ResendEmailService(settings())
-    failed = asyncio.run(
-        service.send_welcome("recipient@example.com", "Owner", "welcome/test", "a" * 32)
-    )
-    unavailable = asyncio.run(
-        ResendEmailService(settings(enable_live_email=False)).send_welcome(
-            "recipient@example.com", "Owner", "welcome/test", "a" * 32
-        )
-    )
-    assert failed == "failed"
-    assert unavailable == "unavailable"
-
-
-def test_contact_invitation_returns_resend_acceptance_and_uses_fragment_capability(monkeypatch):
-    calls = []
-
-    async def send(params, options):
-        calls.append((params, options))
-        return {"id": "synthetic-contact-message-id"}
-
-    monkeypatch.setattr(resend.Emails, "send_async", send)
-    service = ResendEmailService(settings())
-    receipt = asyncio.run(
-        service.send_contact_invitation(
-            "contact@example.com",
-            "Synthetic Contact",
-            "https://app.example/contact-review/request#secret-capability",
-            "2026-12-10T12:30:00+00:00",
-            "trusted-contact/enrollment/request",
-            "a" * 32,
-        )
-    )
-    assert receipt.status == "accepted"
-    assert receipt.provider_message_id == "synthetic-contact-message-id"
-    params, options = calls[0]
-    assert params["to"] == ["contact@example.com"]
-    assert "#secret-capability" in params["text"]
-    assert "consent" in params["text"].lower()
-    assert "real transfer" in params["text"].lower()
-    assert options == {"idempotency_key": "trusted-contact/enrollment/request"}
-
-
-def test_live_contact_mode_fails_closed_without_tracking_webhook_and_prior_consent():
-    service = VerificationService.__new__(VerificationService)
-    config = settings(
-        trusted_contact_mode="email",
-        resend_contact_tracking_disabled=True,
-        resend_webhook_secret="synthetic-webhook-secret",
-    )
-    service.settings = config
-    service.auth = SimpleNamespace(email=ResendEmailService(config))
-    assert service.contact_transport_mode == "email"
-    owner = SimpleNamespace(user={"email_verified": True})
-    data = ContactInput(
-        displayName="Consenting Contact",
-        channel="email",
-        destination="Person@Example.COM",
-        invitationAuthorized=True,
-    )
-    mode, destination = service._contact_destination(owner, data, "a" * 32)
-    assert mode == "email"
-    assert destination == "Person@example.com"
-
-    unauthorized = data.model_copy(update={"invitationAuthorized": False})
-    with pytest.raises(Exception) as error:
-        service._contact_destination(owner, unauthorized, "a" * 32)
-    assert getattr(error.value, "code", None) == "contact_permission_required"
-
-    service.settings = settings(
-        trusted_contact_mode="email",
-        resend_contact_tracking_disabled=False,
-        resend_webhook_secret="synthetic-webhook-secret",
-    )
-    service.auth = SimpleNamespace(email=ResendEmailService(service.settings))
-    assert service.contact_transport_mode == "disabled"
-
+def test_custom_external_email_delivery_is_explicitly_unavailable():
+    service = UnavailableEmailService()
+    assert not service.configured
+    assert asyncio.run(service.send_verification("private@example.test")) == "unavailable"
+    assert asyncio.run(service.send_welcome("private@example.test")) == "unavailable"
+    assert asyncio.run(service.send_security_notice("private@example.test")) == "unavailable"
+    receipt = asyncio.run(service.send_contact_invitation("private@example.test"))
+    assert receipt.status == "unavailable"
+    assert receipt.provider_message_id is None
 
 class FakeAuth:
     def __init__(self):

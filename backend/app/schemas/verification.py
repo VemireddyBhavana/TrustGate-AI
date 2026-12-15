@@ -1,7 +1,7 @@
 import re
 from typing import Literal
 
-from pydantic import Field, SecretStr, StrictBool, field_validator
+from pydantic import Field, SecretStr, field_validator
 
 from app.schemas.accounts import StrictInput
 from app.schemas.financial import Identifier
@@ -20,8 +20,6 @@ class ContactInput(StrictInput):
     displayName: str = Field(min_length=1, max_length=60)
     channel: Literal["email"]
     destination: str = Field(min_length=3, max_length=254)
-    invitationAuthorized: StrictBool = False
-
     @field_validator("destination")
     @classmethod
     def clean_destination(cls, value: str) -> str:

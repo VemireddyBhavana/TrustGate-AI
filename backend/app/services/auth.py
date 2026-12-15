@@ -13,10 +13,12 @@ from app.db.auth import AuthStore, active_session
 from app.schemas.accounts import LoginInput, ProfileUpdate, RegistrationInput
 from app.security.passwords import Passwords
 from app.security.tokens import MAX_ROTATIONS, OPAQUE, Tokens, now_utc, read_refresh, same_csrf
-from app.services.email import DeliveryStatus, ResendEmailService
+from app.services.email import DeliveryStatus, UnavailableEmailService
+from app.services.firebase_auth import FirebaseAuthService
 
 EMAIL_VERIFICATION_LIFETIME = timedelta(hours=24)
 PASSWORD_RESET_LIFETIME = timedelta(minutes=30)
+PASSWORD_RESET_STATE_LIFETIME = timedelta(days=1)
 AUTH_TOKEN_RETENTION = timedelta(days=2)
 
 
@@ -52,19 +54,26 @@ def csrf_error(correlation):
 
 class AuthService:
     def __init__(
-        self, store: AuthStore, settings: Settings, email: ResendEmailService | None = None
+        self, store: AuthStore, settings: Settings, email: UnavailableEmailService | None = None
     ):
         self.store = store
         self.settings = settings
         self.tokens = Tokens(settings)
         self.passwords = Passwords()
-        self.email = email or ResendEmailService(settings)
+        self.email = email or UnavailableEmailService()
+        self.firebase = (
+            FirebaseAuthService(settings) if settings.auth_provider == "firebase" else None
+        )
         self.dummy_hash: str | None = None
 
     async def initialize(self):
         await self.store.initialize()
         if self.dummy_hash is None:
             self.dummy_hash = await self.passwords.hash(token_urlsafe(32))
+
+    async def close(self):
+        if self.firebase is not None:
+            await self.firebase.close()
 
     def require_origin(self, origin, correlation):
         if origin not in self.settings.auth_browser_origins:
@@ -106,6 +115,8 @@ class AuthService:
             )
 
     async def register(self, data: RegistrationInput, ip, correlation):
+        if self.firebase is not None:
+            return await self._register_firebase(data, ip, correlation)
         await self.throttle("register", "ip", ip, self.settings.auth_register_limit, correlation)
         now = now_utc()
         user = {
@@ -166,7 +177,79 @@ class AuthService:
         )
         return {"status": "registered", "verificationEmail": delivery}
 
+    async def _register_firebase(self, data: RegistrationInput, ip, correlation):
+        await self.throttle("register", "ip", ip, self.settings.auth_register_limit, correlation)
+        if await self.store.users.find_one({"email_normalized": data.email}) is not None:
+            raise ApiError(
+                409,
+                "account_linking_required",
+                (
+                    "An account already uses this address. Sign in with its existing credentials "
+                    "to link it securely."
+                ),
+                correlation=correlation,
+            )
+        result = await self.firebase.sign_up(
+            data.email, data.password.get_secret_value(), correlation
+        )
+        claims = result["claims"]
+        uid = claims["sub"]
+        try:
+            await self.firebase.send_verification(result["idToken"], correlation)
+            delivery = "requested"
+        except ApiError:
+            delivery = "failed"
+
+        now = now_utc()
+        user = {
+            "_id": ObjectId(),
+            "email_normalized": data.email,
+            "display_name": data.displayName,
+            "locale": data.locale,
+            "email_verified": False,
+            "security_alerts_enabled": False,
+            "status": "active",
+            "auth_version": 1,
+            "guard_version": 0,
+            "schema_version": 1,
+            "created_at": now,
+            "updated_at": now,
+            "auth_provider": "firebase",
+            "firebase_uid": uid,
+            "firebase_providers": self.firebase.provider_ids(claims),
+        }
+        existing = await self.store.users.find_one({"email_normalized": data.email})
+        if existing is None:
+
+            async def create(tx):
+                await self.store.users.insert_one(user, session=tx)
+                await self.store.audit(
+                    "account_registered",
+                    correlation,
+                    owner=user["_id"],
+                    target=user["_id"],
+                    target_type="user",
+                    tx=tx,
+                )
+                await self.store.audit(
+                    "email_verification_requested",
+                    correlation,
+                    owner=user["_id"],
+                    target=user["_id"],
+                    target_type="user",
+                    tx=tx,
+                )
+
+            try:
+                await self.store.transaction(create)
+            except DuplicateKeyError:
+                # A concurrent registration may have inserted the local profile.
+                pass
+        return {"status": "registered", "verificationEmail": delivery}
+
     async def login(self, data: LoginInput, ip, correlation) -> IssuedSession:
+        if self.firebase is not None:
+            return await self._login_firebase(data, ip, correlation)
         await self.throttle("login", "ip", ip, self.settings.auth_ip_limit, correlation)
         await self.throttle(
             "login", "account", data.email, self.settings.auth_login_limit, correlation
@@ -174,7 +257,7 @@ class AuthService:
         user = await self.store.users.find_one({"email_normalized": data.email})
         password = data.password.get_secret_value()
         ok, rehash = await self.passwords.verify(
-            user["password_hash"] if user else self.dummy_hash, password
+            user.get("password_hash", self.dummy_hash) if user else self.dummy_hash, password
         )
         if not user or not ok or user["status"] != "active":
             await self.store.audit(
@@ -195,12 +278,7 @@ class AuthService:
                 outcome="failure",
                 reason="email_unverified",
             )
-            raise ApiError(
-                403,
-                "email_verification_required",
-                "Verify your email address before signing in.",
-                correlation=correlation,
-            )
+            raise unauthorized(correlation, login=True)
         new_hash = await self.passwords.hash(password) if rehash else None
         sid, secret, csrf = ObjectId(), token_urlsafe(32), token_urlsafe(32)
 
@@ -260,13 +338,453 @@ class AuthService:
             raise unauthorized(correlation, login=True)
         return result
 
-    def _new_auth_token(self, user: dict, purpose: str, now) -> tuple[str, dict]:
+    async def _login_firebase(self, data: LoginInput, ip, correlation) -> IssuedSession:
+        await self.throttle("login", "ip", ip, self.settings.auth_ip_limit, correlation)
+        await self.throttle(
+            "login", "account", data.email, self.settings.auth_login_limit, correlation
+        )
+        password = data.password.get_secret_value()
+        try:
+            result = await self.firebase.sign_in(data.email, password, correlation)
+        except ApiError as error:
+            if error.status != 401:
+                raise
+            migrated = await self._migrate_legacy_firebase_account(
+                data.email, password, correlation
+            )
+            if migrated:
+                raise ApiError(
+                    403,
+                    "email_unverified",
+                    "A verification message may have been sent. "
+                    "Verify your address before signing in.",
+                    correlation=correlation,
+                ) from None
+            raise unauthorized(correlation, login=True) from None
+
+        claims = result["claims"]
+        if not claims.get("email_verified"):
+            try:
+                await self.firebase.send_verification(result["idToken"], correlation)
+            except ApiError:
+                pass
+            await self.store.audit(
+                "login_blocked",
+                correlation,
+                outcome="failure",
+                reason="email_unverified",
+            )
+            raise ApiError(
+                403,
+                "email_unverified",
+                "Verify your email address before signing in. "
+                "A verification message may have been sent.",
+                correlation=correlation,
+            )
+
+        try:
+            user = await self._ensure_firebase_user(claims, correlation)
+        except ApiError as error:
+            if error.code != "account_linking_required":
+                raise
+            user = await self._migrate_firebase_identity(
+                data.email, password, claims, correlation
+            )
+            if user is None:
+                raise error from None
+        return await self._create_firebase_session(user, correlation)
+
+    async def login_google(self, id_token: str, ip: str, correlation: str) -> IssuedSession:
+        await self.throttle("login", "ip", ip, self.settings.auth_ip_limit, correlation)
+        claims = await self.firebase.verify_google_identity_token(
+            id_token, correlation, require_recent=True
+        )
+        user = await self._ensure_firebase_user(claims, correlation)
+        return await self._create_firebase_session(user, correlation)
+
+    async def migrate_google_account(
+        self, id_token: str, existing_password: str, ip: str, correlation: str
+    ) -> IssuedSession:
+        await self.throttle("login", "ip", ip, self.settings.auth_ip_limit, correlation)
+        claims = await self.firebase.verify_google_identity_token(
+            id_token, correlation, require_recent=True
+        )
+        user = await self._migrate_firebase_identity(
+            claims["email"], existing_password, claims, correlation
+        )
+        if user is None:
+            raise unauthorized(correlation, login=True)
+        return await self._create_firebase_session(user, correlation)
+
+    async def _migrate_legacy_firebase_account(
+        self, email: str, password: str, correlation: str
+    ) -> bool:
+        user = await self.store.users.find_one({"email_normalized": email})
+        if (
+            user is None
+            or user.get("auth_provider") == "firebase"
+            or "password_hash" not in user
+            or user.get("status") != "active"
+        ):
+            return False
+        valid, _ = await self.passwords.verify(user["password_hash"], password)
+        if not valid:
+            return False
+
+        try:
+            result = await self.firebase.sign_up(email, password, correlation)
+        except ApiError as error:
+            if error.status == 409:
+                return False
+            raise
+        uid = result["claims"]["sub"]
+        try:
+            await self.firebase.send_verification(result["idToken"], correlation)
+        except ApiError:
+            pass
+
+        async def migrate(tx):
+            now = now_utc()
+            updated = await self.store.users.find_one_and_update(
+                {
+                    "_id": user["_id"],
+                    "status": "active",
+                    "auth_version": user["auth_version"],
+                    "password_hash": user["password_hash"],
+                    "firebase_uid": {"$exists": False},
+                },
+                {
+                    "$set": {
+                        "firebase_uid": uid,
+                        "auth_provider": "firebase",
+                        "firebase_providers": self.firebase.provider_ids(result["claims"]),
+                        "email_verified": False,
+                        "updated_at": now,
+                    },
+                    "$unset": {"password_hash": ""},
+                    "$inc": {"auth_version": 1, "guard_version": 1},
+                },
+                session=tx,
+                return_document=ReturnDocument.AFTER,
+            )
+            if updated is None:
+                return False
+            sessions = await self.store.sessions.find(
+                {"owner_id": user["_id"], **active_session(now)}, session=tx
+            ).to_list()
+            for session in sessions:
+                await self._revoke(
+                    user["_id"], session["_id"], now, "firebase_migration", correlation, tx
+                )
+            await self.store.tokens.update_many(
+                {"owner_id": user["_id"], "status": "pending"},
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            await self.store.audit(
+                "firebase_identity_migration_started",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return True
+
+        return await self.store.transaction(migrate)
+
+    async def _migrate_firebase_identity(
+        self, email: str, password: str, claims: dict, correlation: str
+    ) -> dict | None:
+        user = await self.store.users.find_one({"email_normalized": email, "status": "active"})
+        if (
+            user is None
+            or user.get("auth_provider") == "firebase"
+            or "password_hash" not in user
+            or user.get("firebase_uid")
+            or claims.get("email") != email
+            or claims.get("email_verified") is not True
+        ):
+            return None
+        valid, _ = await self.passwords.verify(user["password_hash"], password)
+        if not valid:
+            return None
+        uid = claims["sub"]
+
+        async def migrate(tx):
+            now = now_utc()
+            updated = await self.store.users.find_one_and_update(
+                {
+                    "_id": user["_id"],
+                    "status": "active",
+                    "auth_version": user["auth_version"],
+                    "password_hash": user["password_hash"],
+                    "firebase_uid": {"$exists": False},
+                },
+                {
+                    "$set": {
+                        "firebase_uid": uid,
+                        "auth_provider": "firebase",
+                        "firebase_providers": self.firebase.provider_ids(claims),
+                        "email_verified": True,
+                        "updated_at": now,
+                    },
+                    "$unset": {"password_hash": ""},
+                    "$inc": {"auth_version": 1, "guard_version": 1},
+                },
+                session=tx,
+                return_document=ReturnDocument.AFTER,
+            )
+            if updated is None:
+                return None
+            sessions = await self.store.sessions.find(
+                {"owner_id": user["_id"], **active_session(now)}, session=tx
+            ).to_list()
+            for session in sessions:
+                await self._revoke(
+                    user["_id"], session["_id"], now, "firebase_identity_migrated", correlation, tx
+                )
+            await self.store.tokens.update_many(
+                {"owner_id": user["_id"], "status": "pending"},
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            await self.store.audit(
+                "firebase_identity_migrated",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return updated
+
+        try:
+            return await self.store.transaction(migrate)
+        except DuplicateKeyError:
+            return None
+
+    async def _ensure_firebase_user(self, claims: dict, correlation: str) -> dict:
+        email = claims["email"]
+        uid = claims["sub"]
+        existing = await self.store.users.find_one(
+            {"firebase_uid": uid, "status": "active"}
+        )
+        if existing is None:
+            existing = await self.store.users.find_one({"email_normalized": email})
+            if existing is not None:
+                legacy_password_account = (
+                    existing.get("status") == "active"
+                    and existing.get("auth_provider", "local") == "local"
+                    and not existing.get("firebase_uid")
+                    and isinstance(existing.get("password_hash"), str)
+                )
+                code = (
+                    "account_linking_required"
+                    if legacy_password_account
+                    else "firebase_identity_conflict"
+                )
+                message = (
+                    "Verify the existing TrustGate account once to link this Google identity."
+                    if legacy_password_account
+                    else "This TrustGate account is associated with a different identity. "
+                    "Use its existing sign-in method or account recovery."
+                )
+                raise ApiError(
+                    409,
+                    code,
+                    message,
+                    correlation=correlation,
+                )
+        if existing is not None:
+            if (
+                existing.get("auth_provider") != "firebase"
+                or existing.get("firebase_uid") != uid
+                or existing.get("status") != "active"
+                or claims.get("email_verified") is not True
+            ):
+                raise unauthorized(correlation, login=True)
+            provider_ids = self.firebase.provider_ids(claims)
+            email_changed = existing.get("email_normalized") != email
+            if (
+                not existing.get("email_verified")
+                or existing.get("firebase_providers", []) != provider_ids
+                or email_changed
+            ):
+                now = now_utc()
+                changed_verification = not existing.get("email_verified")
+                async def synchronize(tx):
+                    increments = {"guard_version": 1}
+                    if email_changed:
+                        increments["auth_version"] = 1
+                    verified = await self.store.users.find_one_and_update(
+                        {
+                            "_id": existing["_id"],
+                            "firebase_uid": uid,
+                            "auth_provider": "firebase",
+                            "status": "active",
+                            "auth_version": existing["auth_version"],
+                        },
+                        {
+                            "$set": {
+                                "email_normalized": email,
+                                "email_verified": True,
+                                "firebase_providers": provider_ids,
+                                "updated_at": now,
+                            },
+                            "$inc": increments,
+                        },
+                        session=tx,
+                        return_document=ReturnDocument.AFTER,
+                    )
+                    if verified is None:
+                        return None
+                    if email_changed:
+                        sessions = await self.store.sessions.find(
+                            {"owner_id": existing["_id"], **active_session(now)}, session=tx
+                        ).to_list()
+                        for session in sessions:
+                            await self._revoke(
+                                existing["_id"],
+                                session["_id"],
+                                now,
+                                "firebase_email_changed",
+                                correlation,
+                                tx,
+                            )
+                        await self.store.tokens.update_many(
+                            {"owner_id": existing["_id"], "status": "pending"},
+                            {"$set": {"status": "revoked"}},
+                            session=tx,
+                        )
+                    if changed_verification:
+                        await self.store.audit(
+                            "email_verification_succeeded",
+                            correlation,
+                            owner=existing["_id"],
+                            target=existing["_id"],
+                            target_type="user",
+                            tx=tx,
+                        )
+                    await self.store.audit(
+                        "firebase_profile_synchronized",
+                        correlation,
+                        owner=existing["_id"],
+                        target=existing["_id"],
+                        target_type="user",
+                        tx=tx,
+                    )
+                    return verified
+
+                try:
+                    verified = await self.store.transaction(synchronize)
+                except DuplicateKeyError:
+                    raise unauthorized(correlation, login=True) from None
+                if verified is None:
+                    raise unauthorized(correlation, login=True)
+                return verified
+            return existing
+        now = now_utc()
+        user = {
+            "_id": ObjectId(),
+            "email_normalized": email,
+            "display_name": (claims.get("name") or email.partition("@")[0])[:80],
+            "locale": "en",
+            "email_verified": True,
+            "security_alerts_enabled": False,
+            "status": "active",
+            "auth_version": 1,
+            "guard_version": 0,
+            "schema_version": 1,
+            "created_at": now,
+            "updated_at": now,
+            "auth_provider": "firebase",
+            "firebase_uid": uid,
+            "firebase_providers": self.firebase.provider_ids(claims),
+        }
+        async def sync(tx):
+            await self.store.users.insert_one(user, session=tx)
+            await self.store.audit(
+                "firebase_identity_registered",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return user
+
+        try:
+            result = await self.store.transaction(sync)
+        except DuplicateKeyError:
+            result = None
+        if result is None:
+            raise unauthorized(correlation, login=True)
+        return result
+
+    async def _create_firebase_session(self, user: dict, correlation: str) -> IssuedSession:
+        sid, secret, csrf = ObjectId(), token_urlsafe(32), token_urlsafe(32)
+
+        async def create(tx):
+            now = now_utc()
+            current = await self.store.fence_account(
+                user, tx, {"last_login_at": now, "updated_at": now}
+            )
+            if current is None:
+                return None
+            older = (
+                await self.store.sessions.find(
+                    {"owner_id": current["_id"], **active_session(now)}, session=tx
+                )
+                .sort([("last_activity_at", -1), ("_id", -1)])
+                .skip(4)
+                .to_list()
+            )
+            for row in older:
+                await self._revoke(
+                    current["_id"], row["_id"], now, "session_cap", correlation, tx
+                )
+            session = {
+                "_id": sid,
+                "owner_id": current["_id"],
+                "auth_version": current["auth_version"],
+                "schema_version": 1,
+                "expires_at": now + timedelta(seconds=self.settings.auth_session_seconds),
+                "created_at": now,
+                "last_activity_at": now,
+                "generation": 0,
+                "spent_digests": [],
+                "refresh_digest": self.tokens.digest("refresh", secret),
+                "csrf_digest": self.tokens.digest("csrf", csrf),
+            }
+            await self.store.sessions.insert_one(session, session=tx)
+            for event in ("login_succeeded", "session_created"):
+                await self.store.audit(
+                    event,
+                    correlation,
+                    owner=current["_id"],
+                    target=sid,
+                    target_type="session",
+                    tx=tx,
+                )
+            return IssuedSession(current, session, f"{sid}.{secret}", csrf)
+
+        result = await self.store.transaction(create)
+        if result is None:
+            raise unauthorized(correlation, login=True)
+        return result
+
+    def _new_auth_token(
+        self, user: dict, purpose: str, now, *, raw_token: str | None = None
+    ) -> tuple[str, dict]:
         lifetime = (
             EMAIL_VERIFICATION_LIFETIME
             if purpose == "email_verification"
+            else PASSWORD_RESET_STATE_LIFETIME
+            if purpose == "password_reset_completion"
             else PASSWORD_RESET_LIFETIME
         )
-        token = token_urlsafe(32)
+        token = raw_token or token_urlsafe(32)
         expires = now + lifetime
         row = {
             "_id": ObjectId(),
@@ -282,13 +800,25 @@ class AuthService:
         }
         return token, row
 
-    async def request_email_verification(self, email: str, ip: str, correlation: str):
+    async def request_email_verification(
+        self, email: str, ip: str, correlation: str, password: str | None = None
+    ):
         await self.throttle(
             "email_verify_request", "ip", ip, self.settings.auth_email_limit, correlation
         )
         await self.throttle(
             "email_verify_request", "email", email, self.settings.auth_email_limit, correlation
         )
+        if self.firebase is not None:
+            if password is None:
+                raise ApiError(
+                    422,
+                    "password_required",
+                    "Enter the account password to request another verification email.",
+                    correlation=correlation,
+                )
+            await self.firebase.resend_verification(email, password, correlation)
+            return {"provider": "firebase"}
         user = await self.store.users.find_one(
             {"email_normalized": email, "status": "active", "email_verified": False}
         )
@@ -347,6 +877,14 @@ class AuthService:
 
     async def verify_email(self, raw_token: str, ip: str, correlation: str) -> dict[str, str]:
         await self.throttle("email_verify_confirm", "ip", ip, 10, correlation)
+        if self.firebase is not None:
+            raise ApiError(
+                410,
+                "firebase_hosted_action_required",
+                "Complete email verification on Firebase's hosted action page, then sign in.",
+                correlation=correlation,
+            )
+
         token_digest = self.tokens.digest("email_verification", raw_token)
 
         async def consume(tx):
@@ -444,6 +982,86 @@ class AuthService:
         await self.throttle(
             "password_reset", "email", email, self.settings.auth_email_limit, correlation
         )
+        if self.firebase is not None:
+            user = await self.store.users.find_one(
+                {
+                    "email_normalized": email,
+                    "status": "active",
+                    "auth_provider": "firebase",
+                }
+            )
+            state = token_urlsafe(32)
+            state_row = None
+            if user is not None:
+                _, state_row = self._new_auth_token(
+                    user, "password_reset_completion", now_utc(), raw_token=state
+                )
+                state_row["token_digest"] = self.tokens.digest(
+                    "password_reset_completion", state
+                )
+
+                async def issue_state(tx):
+                    current = await self.store.users.find_one(
+                        {
+                            "_id": user["_id"],
+                            "status": "active",
+                            "auth_provider": "firebase",
+                            "auth_version": user["auth_version"],
+                        },
+                        session=tx,
+                    )
+                    if current is None:
+                        return False
+                    await self.store.tokens.update_many(
+                        {
+                            "owner_id": user["_id"],
+                            "purpose": "password_reset_completion",
+                            "status": "pending",
+                        },
+                        {"$set": {"status": "revoked"}},
+                        session=tx,
+                    )
+                    await self.store.tokens.insert_one(state_row, session=tx)
+                    await self.store.audit(
+                        "password_reset_requested",
+                        correlation,
+                        owner=user["_id"],
+                        target=user["_id"],
+                        target_type="user",
+                        tx=tx,
+                    )
+                    return True
+
+                if not await self.store.transaction(issue_state):
+                    state_row = None
+            else:
+                await self.store.audit(
+                    "password_reset_requested",
+                    correlation,
+                    outcome="success",
+                    reason="no_account",
+                )
+            try:
+                await self.firebase.send_password_reset(email, state, correlation)
+            except ApiError as error:
+                if state_row is not None:
+                    await self.store.tokens.update_one(
+                        {
+                            "_id": state_row["_id"],
+                            "status": "pending",
+                        },
+                        {"$set": {"status": "revoked"}},
+                    )
+                if error.status not in {401, 404}:
+                    raise
+                await self.store.audit(
+                    "password_reset_requested",
+                    correlation,
+                    outcome="success",
+                    reason="no_account",
+                )
+                return None
+            return {"provider": "firebase"}
         user = await self.store.users.find_one({"email_normalized": email, "status": "active"})
         if user is None:
             await self.store.audit(
@@ -499,6 +1117,13 @@ class AuthService:
     async def reset_password(
         self, raw_token: str, new_password: str, correlation: str
     ) -> dict[str, str]:
+        if self.firebase is not None:
+            raise ApiError(
+                410,
+                "firebase_hosted_action_required",
+                "Use the password reset page opened from Firebase's email link.",
+                correlation=correlation,
+            )
         await self.throttle("password_reset_confirm", "token", raw_token, 10, correlation)
         password_hash = await self.passwords.hash(new_password)
         token_digest = self.tokens.digest("password_reset", raw_token)
@@ -607,9 +1232,115 @@ class AuthService:
         )
         return {"status": "password_changed", "notificationStatus": notification}
 
-    async def change_password(
-        self, identity: Identity, new_password: str, ip: str, correlation: str
+    async def complete_firebase_password_reset(
+        self, state: str, ip: str, correlation: str
     ) -> dict[str, str]:
+        await self.throttle("password_reset_complete", "ip", ip, 10, correlation)
+        token_digest = self.tokens.digest("password_reset_completion", state)
+
+        async def consume(tx):
+            now = now_utc()
+            token = await self.store.tokens.find_one(
+                {
+                    "token_digest": token_digest,
+                    "purpose": "password_reset_completion",
+                    "status": "pending",
+                    "expires_at": {"$gt": now},
+                },
+                session=tx,
+            )
+            if token is None:
+                return None
+            user = await self.store.users.find_one(
+                {
+                    "_id": token["owner_id"],
+                    "status": "active",
+                    "auth_provider": "firebase",
+                    "firebase_uid": {"$exists": True},
+                    "auth_version": token["auth_version"],
+                },
+                session=tx,
+            )
+            if user is None:
+                return None
+            consumed = await self.store.tokens.update_one(
+                {
+                    "_id": token["_id"],
+                    "token_digest": token_digest,
+                    "status": "pending",
+                    "expires_at": {"$gt": now},
+                },
+                {"$set": {"status": "consumed"}},
+                session=tx,
+            )
+            if consumed.modified_count != 1:
+                return None
+            updated = await self.store.users.find_one_and_update(
+                {
+                    "_id": user["_id"],
+                    "status": "active",
+                    "auth_provider": "firebase",
+                    "auth_version": token["auth_version"],
+                },
+                {
+                    "$set": {
+                        "auth_version": token["auth_version"] + 1,
+                        "updated_at": now,
+                    },
+                    "$inc": {"guard_version": 1},
+                },
+                session=tx,
+                return_document=ReturnDocument.AFTER,
+            )
+            if updated is None:
+                return None
+            await self.store.tokens.update_many(
+                {
+                    "owner_id": user["_id"],
+                    "status": "pending",
+                    "_id": {"$ne": token["_id"]},
+                },
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            sessions = await self.store.sessions.find(
+                {"owner_id": user["_id"], **active_session(now)}, session=tx
+            ).to_list()
+            for session in sessions:
+                await self._revoke(
+                    user["_id"], session["_id"], now, "password_reset", correlation, tx
+                )
+            await self.store.audit(
+                "password_reset_completed",
+                correlation,
+                owner=user["_id"],
+                target=user["_id"],
+                target_type="user",
+                tx=tx,
+            )
+            return True
+
+        if not await self.store.transaction(consume):
+            raise ApiError(
+                404,
+                "password_reset_unavailable",
+                "This reset link is invalid, expired, or already used.",
+                correlation=correlation,
+            )
+        return {"status": "password_reset_completed", "externalNotification": "unavailable"}
+
+    async def change_password(
+        self,
+        identity: Identity,
+        new_password: str,
+        ip: str,
+        correlation: str,
+        current_password: str | None = None,
+    ) -> dict[str, str]:
+        if self.firebase is not None:
+            return await self._change_firebase_password(
+                identity, new_password, current_password, ip, correlation
+            )
         owner_id = identity.user["_id"]
         await self.throttle(
             "password_change", "ip", ip, self.settings.auth_email_limit, correlation
@@ -676,6 +1407,118 @@ class AuthService:
         )
         return {"status": "password_changed", "notificationStatus": notification}
 
+    async def _change_firebase_password(
+        self,
+        identity: Identity,
+        new_password: str,
+        current_password: str | None,
+        ip: str,
+        correlation: str,
+    ) -> dict[str, str]:
+        owner_id = identity.user["_id"]
+        await self.throttle(
+            "password_change", "ip", ip, self.settings.auth_email_limit, correlation
+        )
+        await self.throttle(
+            "password_change",
+            "owner",
+            str(owner_id),
+            self.settings.auth_email_limit,
+            correlation,
+            owner=owner_id,
+        )
+        if current_password is None or not identity.user.get("firebase_uid"):
+            raise ApiError(
+                422,
+                "current_password_required",
+                "Confirm your current password to change it.",
+                correlation=correlation,
+            )
+        if "password" not in identity.user.get("firebase_providers", []):
+            raise ApiError(
+                403,
+                "password_provider_required",
+                "This account does not have a Firebase password to change.",
+                correlation=correlation,
+            )
+        auth_result = await self.firebase.sign_in(
+            identity.user["email_normalized"], current_password, correlation
+        )
+        claims = auth_result["claims"]
+        if (
+            claims.get("sub") != identity.user["firebase_uid"]
+            or not claims.get("email_verified")
+        ):
+            raise unauthorized(correlation, login=True)
+
+        async def revoke(tx):
+            now = now_utc()
+            current = await self.store.users.find_one_and_update(
+                {
+                    "_id": owner_id,
+                    "status": "active",
+                    "auth_version": identity.user["auth_version"],
+                    "firebase_uid": identity.user["firebase_uid"],
+                },
+                {
+                    "$inc": {"auth_version": 1, "guard_version": 1},
+                    "$set": {"updated_at": now},
+                    "$unset": {"password_hash": ""},
+                },
+                session=tx,
+                return_document=ReturnDocument.AFTER,
+            )
+            if current is None:
+                return False
+            sessions = await self.store.sessions.find(
+                {"owner_id": owner_id, **active_session(now)}, session=tx
+            ).to_list()
+            for item in sessions:
+                await self._revoke(
+                    owner_id, item["_id"], now, "password_changed", correlation, tx
+                )
+            await self.store.tokens.update_many(
+                {"owner_id": owner_id, "status": "pending"},
+                {"$set": {"status": "revoked"}},
+                session=tx,
+            )
+            await self.store.audit(
+                "password_change_started",
+                correlation,
+                owner=owner_id,
+                target=owner_id,
+                target_type="user",
+                tx=tx,
+            )
+            return True
+
+        if not await self.store.transaction(revoke):
+            raise unauthorized(correlation)
+        try:
+            await self.firebase.change_password(
+                auth_result["idToken"], new_password, correlation
+            )
+        except ApiError:
+            await self.store.audit(
+                "password_change_failed",
+                correlation,
+                owner=owner_id,
+                target=owner_id,
+                target_type="user",
+                outcome="failure",
+                reason="provider_rejected",
+            )
+            raise
+
+        await self.store.audit(
+            "password_changed",
+            correlation,
+            owner=owner_id,
+            target=owner_id,
+            target_type="user",
+        )
+        return {"status": "password_changed", "notificationStatus": "unavailable"}
+
     async def resolve_access(self, cookie: str | None) -> Identity | None:
         claims = self.tokens.decode_access(cookie)
         if claims is None:
@@ -687,6 +1530,8 @@ class AuthService:
         user = await self.store.users.find_one(
             {"_id": owner, "status": "active", "auth_version": version}
         )
+        if self.firebase is not None and user and user.get("auth_provider") != "firebase":
+            return None
         return Identity(user, session) if user else None
 
     async def require_owner(self, cookie, ip, correlation) -> Identity:
@@ -730,6 +1575,8 @@ class AuthService:
                 },
                 session=tx,
             )
+            if self.firebase is not None and user and user.get("auth_provider") != "firebase":
+                return None
             if not user:
                 return None
             replay = any(
@@ -880,7 +1727,31 @@ class AuthService:
         await self.throttle(
             "reauth", "owner", str(owner), self.settings.auth_reauth_limit, correlation, owner=owner
         )
-        ok, _ = await self.passwords.verify(identity.user["password_hash"], password)
+        if self.firebase is not None:
+            if "password" not in identity.user.get("firebase_providers", []):
+                raise ApiError(
+                    403,
+                    "google_reauthentication_required",
+                    "Confirm this session with Google to continue.",
+                    correlation=correlation,
+                )
+            try:
+                result = await self.firebase.sign_in(
+                    identity.user["email_normalized"], password, correlation
+                )
+                ok = (
+                    result["claims"].get("sub") == identity.user.get("firebase_uid")
+                    and result["claims"].get("email_verified") is True
+                )
+            except ApiError as error:
+                if error.status == 401:
+                    ok = False
+                else:
+                    raise
+        else:
+            ok, _ = await self.passwords.verify(
+                identity.user.get("password_hash", self.dummy_hash), password
+            )
         if not ok:
             await self.store.audit(
                 "reauthentication_failed",
@@ -891,6 +1762,39 @@ class AuthService:
                 outcome="failure",
             )
             raise unauthorized(correlation, login=True)
+
+        return await self._mark_recent_auth(identity, correlation)
+
+    async def reauthenticate_google(
+        self, identity: Identity, id_token: str, ip: str, correlation: str
+    ):
+        owner = identity.user["_id"]
+        await self.throttle("reauth", "ip", ip, self.settings.auth_ip_limit, correlation)
+        await self.throttle(
+            "reauth", "owner", str(owner), self.settings.auth_reauth_limit, correlation, owner=owner
+        )
+        if self.firebase is None or not identity.user.get("firebase_uid"):
+            raise unauthorized(correlation, login=True)
+        claims = await self.firebase.verify_google_identity_token(
+            id_token, correlation, require_recent=True
+        )
+        if (
+            claims.get("sub") != identity.user.get("firebase_uid")
+            or claims.get("email") != identity.user.get("email_normalized")
+        ):
+            await self.store.audit(
+                "reauthentication_failed",
+                correlation,
+                owner=owner,
+                target=identity.session["_id"],
+                target_type="session",
+                outcome="failure",
+            )
+            raise unauthorized(correlation, login=True)
+        return await self._mark_recent_auth(identity, correlation)
+
+    async def _mark_recent_auth(self, identity: Identity, correlation: str):
+        owner = identity.user["_id"]
 
         async def mark(tx):
             now = now_utc()
