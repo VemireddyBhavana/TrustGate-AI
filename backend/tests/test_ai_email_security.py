@@ -4,12 +4,11 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-import resend
 from bson import ObjectId
 
 from app.core.config import Settings
 from app.schemas.explanations import GeneratedExplanation
-from app.services.email import ResendEmailService
+from app.services.email import UnavailableEmailService
 from app.services.gemini import GeminiExplanationService, question_topic, safe_findings
 
 
@@ -17,9 +16,6 @@ def settings(**overrides):
     return Settings(
         _env_file=None,
         **{
-            "enable_live_email": True,
-            "resend_api_key": "synthetic-resend-key",
-            "resend_from_address": "security@example.com",
             "enable_gemini": True,
             "gemini_api_key": "synthetic-gemini-key",
         }
@@ -27,52 +23,15 @@ def settings(**overrides):
     )
 
 
-def test_resend_uses_server_credentials_and_provider_acceptance(monkeypatch):
-    calls = []
-
-    async def send(params, options):
-        calls.append((params, options))
-        return {"id": "synthetic-email-id"}
-
-    monkeypatch.setattr(resend.Emails, "send_async", send)
-    monkeypatch.setattr(resend, "api_key", None, raising=False)
-    service = ResendEmailService(settings())
-    status = asyncio.run(
-        service.send_verification(
-            "recipient@example.com",
-            "<Synthetic Owner>",
-            "A" * 43,
-            "verify/synthetic-record",
-            "a" * 32,
-        )
-    )
-    assert status == "accepted"
-    params, options = calls[0]
-    assert params["to"] == ["recipient@example.com"]
-    assert params["from"] == "TrustGate AI <security@example.com>"
-    assert "&lt;Synthetic Owner&gt;" in params["html"]
-    assert "http://127.0.0.1:5173/verify-email#token=" in params["text"]
-    assert options == {"idempotency_key": "verify/synthetic-record"}
-    assert resend.api_key == "synthetic-resend-key"
-
-
-def test_resend_reports_unavailable_and_failed_without_faking_acceptance(monkeypatch):
-    async def send(*_args, **_kwargs):
-        raise httpx.ConnectError("synthetic transport failure")
-
-    monkeypatch.setattr(resend.Emails, "send_async", send)
-    service = ResendEmailService(settings())
-    failed = asyncio.run(
-        service.send_welcome("recipient@example.com", "Owner", "welcome/test", "a" * 32)
-    )
-    unavailable = asyncio.run(
-        ResendEmailService(settings(enable_live_email=False)).send_welcome(
-            "recipient@example.com", "Owner", "welcome/test", "a" * 32
-        )
-    )
-    assert failed == "failed"
-    assert unavailable == "unavailable"
-
+def test_custom_external_email_delivery_is_explicitly_unavailable():
+    service = UnavailableEmailService()
+    assert not service.configured
+    assert asyncio.run(service.send_verification("private@example.test")) == "unavailable"
+    assert asyncio.run(service.send_welcome("private@example.test")) == "unavailable"
+    assert asyncio.run(service.send_security_notice("private@example.test")) == "unavailable"
+    receipt = asyncio.run(service.send_contact_invitation("private@example.test"))
+    assert receipt.status == "unavailable"
+    assert receipt.provider_message_id is None
 
 class FakeAuth:
     def __init__(self):
@@ -249,6 +208,51 @@ def test_gemini_declined_consent_keeps_general_question_local(monkeypatch):
     assert response["kind"] == "general"
     assert "one-time codes" in response["explanation"]
     assert auth.audit_events == []
+
+
+def test_combined_risk_provider_receives_only_minimized_evidence_and_cannot_override(monkeypatch):
+    sent = {}
+
+    class FakeModels:
+        async def generate_content(self, *, contents, **_kwargs):
+            sent.update(json.loads(contents))
+            return SimpleNamespace(text=json.dumps({
+                "summary": "Synthetic provider response.",
+                "explanation": "Contact the person via a trusted channel.",
+                "nextSteps": ["Verify independently."],
+                "financialAuthority": "confirmed",
+            }))
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.aio = SimpleNamespace(models=FakeModels(), aclose=lambda: asyncio.sleep(0))
+
+    monkeypatch.setattr("app.services.gemini.genai.Client", FakeClient)
+    owner = SimpleNamespace(user={"_id": ObjectId()})
+    service = GeminiExplanationService(settings(), FakeAuth(), None, None)
+    record = {
+        "subjectId": str(ObjectId()),
+        "financialContext": {"amountMinor": 8888811},
+        "decision": {
+            "coverage": "limited", "concern": "restricted", "disposition": "restricted",
+            "missingEvidence": ["video_evidence"], "recommendations": ["Keep credentials private."],
+        },
+        "observations": [{
+            "code": "credential_disclosure", "modality": "audio", "severity": "restriction",
+            "status": "detected", "description": "private transcript must stay local",
+        }],
+    }
+    response = asyncio.run(service.explain(
+        owner, None, None, True, "127.0.0.1", "d" * 32, saved_risk=record,
+    ))
+    submitted = json.dumps(sent)
+    assert "credential_disclosure" in submitted and "video_evidence" in submitted
+    assert all(value not in submitted for value in (
+        "private transcript", "8888811", record["subjectId"], str(owner.user["_id"]),
+    ))
+    assert response["mode"] == "provider_unavailable"
+    assert response["financialAuthority"] == "none"
+    assert record["decision"]["disposition"] == "restricted"
 
 
 def test_gemini_api_error_logs_sanitized_category_and_status(monkeypatch):

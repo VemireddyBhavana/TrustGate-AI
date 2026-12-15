@@ -39,6 +39,14 @@ VALIDATORS = {
             "email_verified": {"enum": [False, True]},
             "security_alerts_enabled": {"bsonType": "bool"},
             "password_hash": {"bsonType": "string", "pattern": r"^\$argon2id\$", "maxLength": 256},
+            "firebase_uid": {"bsonType": "string", "minLength": 1, "maxLength": 128},
+            "auth_provider": {"enum": ["local", "firebase"]},
+            "firebase_providers": {
+                "bsonType": "array",
+                "items": {"enum": ["password", "google.com"]},
+                "maxItems": 2,
+                "uniqueItems": True,
+            },
             "locale": {"enum": ["en", "te", "hi"]},
             "status": {"enum": ["active", "disabled", "deleting"]},
             "auth_version": INT,
@@ -49,7 +57,15 @@ VALIDATORS = {
             "last_login_at": DATE,
             "delete_requested_at": DATE,
         },
-        ("last_login_at", "delete_requested_at", "security_alerts_enabled"),
+        (
+            "last_login_at",
+            "delete_requested_at",
+            "security_alerts_enabled",
+            "password_hash",
+            "firebase_uid",
+            "auth_provider",
+            "firebase_providers",
+        ),
     ),
     "sessions": schema(
         {
@@ -73,11 +89,20 @@ VALIDATORS = {
         {
             "_id": OID,
             "owner_id": OID,
-            "actor_type": {"enum": ["owner", "anonymous", "service"]},
+            "actor_type": {"enum": ["owner", "contact", "anonymous", "service"]},
             "actor_ref": OID,
             "target_id": OID,
             "target_type": {
-                "enum": ["auth", "user", "session", "incident", "beneficiary", "simulation"]
+                "enum": [
+                    "auth",
+                    "user",
+                    "session",
+                    "incident",
+                    "beneficiary",
+                    "simulation",
+                    "contact",
+                    "verification",
+                ]
             },
             "event_type": STRING,
             "event_key": HEX32,
@@ -96,7 +121,13 @@ VALIDATORS = {
             "_id": OID,
             "owner_id": OID,
             "auth_version": INT,
-            "purpose": {"enum": ["email_verification", "password_reset"]},
+            "purpose": {
+                "enum": [
+                    "email_verification",
+                    "password_reset",
+                    "password_reset_completion",
+                ]
+            },
             "token_digest": DIGEST,
             "status": {"enum": ["pending", "consumed", "revoked"]},
             "created_at": DATE,
@@ -108,9 +139,36 @@ VALIDATORS = {
 }
 
 LEGACY_USER_VALIDATOR = deepcopy(VALIDATORS["users"])
-LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"]["email_verified"] = {"enum": [False]}
-LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"].pop("security_alerts_enabled")
-PHASE4_AUDIT_VALIDATOR = deepcopy(VALIDATORS["audit_logs"])
+LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"].pop("firebase_uid")
+LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"].pop("auth_provider")
+LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"].pop("firebase_providers")
+LEGACY_USER_VALIDATOR["$jsonSchema"]["required"] = [
+    key
+    for key in LEGACY_USER_VALIDATOR["$jsonSchema"]["properties"]
+    if key not in {"last_login_at", "delete_requested_at", "security_alerts_enabled"}
+]
+OLDER_USER_VALIDATOR = deepcopy(LEGACY_USER_VALIDATOR)
+OLDER_USER_VALIDATOR["$jsonSchema"]["properties"]["email_verified"] = {"enum": [False]}
+OLDER_USER_VALIDATOR["$jsonSchema"]["properties"].pop("security_alerts_enabled")
+LEGACY_AUTH_TOKEN_VALIDATOR = deepcopy(VALIDATORS["auth_tokens"])
+LEGACY_AUTH_TOKEN_VALIDATOR["$jsonSchema"]["properties"]["purpose"]["enum"].remove(
+    "password_reset_completion"
+)
+PHASE8_AUDIT_VALIDATOR = deepcopy(VALIDATORS["audit_logs"])
+PHASE8_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["actor_type"]["enum"] = [
+    "owner",
+    "anonymous",
+    "service",
+]
+PHASE8_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"] = [
+    "auth",
+    "user",
+    "session",
+    "incident",
+    "beneficiary",
+    "simulation",
+]
+PHASE4_AUDIT_VALIDATOR = deepcopy(PHASE8_AUDIT_VALIDATOR)
 PHASE4_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"] = [
     "auth",
     "user",
@@ -121,7 +179,9 @@ LEGACY_AUDIT_VALIDATOR = deepcopy(PHASE4_AUDIT_VALIDATOR)
 LEGACY_AUDIT_VALIDATOR["$jsonSchema"]["properties"]["target_type"]["enum"].remove("incident")
 
 
-async def ensure_validated_collection(database, name, validator, *, legacy=None):
+async def ensure_validated_collection(
+    database, name, validator, *, legacy=None, migrate_legacy=False
+):
     try:
         await database.create_collection(name, validator=validator, check_exists=False)
     except OperationFailure as error:
@@ -129,13 +189,23 @@ async def ensure_validated_collection(database, name, validator, *, legacy=None)
             raise
     info = await database.command("listCollections", filter={"name": name})
     options = info["cursor"]["firstBatch"][0].get("options", {})
-    accepted = (validator, legacy) if legacy else (validator,)
+    prior = tuple(legacy) if isinstance(legacy, (tuple, list)) else (legacy,)
+    accepted = (validator, *(item for item in prior if item is not None))
+    current = options.get("validator")
     if (
-        options.get("validator") not in accepted
+        current not in accepted
         or options.get("validationAction", "error") != "error"
         or options.get("validationLevel", "strict") != "strict"
     ):
         raise RuntimeError("The collection schema requires a reviewed migration.")
+    if migrate_legacy and current != validator:
+        await database.command(
+            "collMod",
+            name,
+            validator=validator,
+            validationAction="error",
+            validationLevel="strict",
+        )
 
 
 def active_session(now: datetime) -> dict:
@@ -163,15 +233,17 @@ class AuthStore:
                     self.database,
                     f"{self.prefix}{name}",
                     validator,
-                    legacy=(
-                        LEGACY_USER_VALIDATOR
-                        if name == "users"
-                        else PHASE4_AUDIT_VALIDATOR
-                        if name == "audit_logs"
-                        else None
-                    ),
+                    legacy=(LEGACY_USER_VALIDATOR, OLDER_USER_VALIDATOR)
+                    if name == "users"
+                    else LEGACY_AUTH_TOKEN_VALIDATOR
+                    if name == "auth_tokens"
+                    else None,
+                    migrate_legacy=name in {"users", "auth_tokens"},
                 )
             await self.users.create_index("email_normalized", unique=True, name="email_unique")
+            await self.users.create_index(
+                "firebase_uid", unique=True, sparse=True, name="firebase_uid_unique"
+            )
             await self.users.create_index(
                 [("status", 1), ("delete_requested_at", 1)], name="account_lifecycle"
             )
@@ -208,13 +280,18 @@ class AuthStore:
         update = {"$inc": {"guard_version": 1}}
         if updates:
             update["$set"] = updates
+        query = {
+            "_id": user["_id"],
+            "status": "active",
+            "auth_version": user["auth_version"],
+        }
+        query["password_hash"] = (
+            user["password_hash"]
+            if "password_hash" in user
+            else {"$exists": False}
+        )
         return await self.users.find_one_and_update(
-            {
-                "_id": user["_id"],
-                "status": "active",
-                "auth_version": user["auth_version"],
-                "password_hash": user["password_hash"],
-            },
+            query,
             update,
             session=tx,
             return_document=ReturnDocument.AFTER,
@@ -239,12 +316,18 @@ class AuthStore:
         outcome="success",
         reason=None,
         tx=None,
+        actor_type=None,
     ) -> None:
         now = now_utc()
         entry = {
             "event_type": event,
             "event_key": uuid4().hex,
-            "actor_type": "anonymous",
+            "actor_type": actor_type
+            or (
+                "owner"
+                if owner is not None and event not in {"login_failed", "refresh_replay_detected"}
+                else "anonymous"
+            ),
             "target_type": target_type,
             "outcome": outcome,
             "correlation_id": correlation,
@@ -254,8 +337,8 @@ class AuthStore:
         }
         if owner is not None:
             entry["owner_id"] = owner
-            if event not in {"login_failed", "refresh_replay_detected"}:
-                entry.update(actor_ref=owner, actor_type="owner")
+            if entry["actor_type"] == "owner":
+                entry["actor_ref"] = owner
         if target is not None:
             entry["target_id"] = target
         if reason is not None:

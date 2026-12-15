@@ -4,7 +4,6 @@
 
 **Stop Fraud Before Money Is Transferred.**
 
-TrustGate AI is an educational cybersecurity prototype for people deciding how to respond to suspicious financial requests. It explains signals such as urgency, secrecy, requests for credentials, and unfamiliar recipients, and demonstrates a simulated pause-and-review workflow.
 
 ## The problem
 
@@ -23,6 +22,10 @@ In a hypothetical case, a father receives a video call from someone who looks an
 The React interface will send requests to a FastAPI service. The service will enforce access, run a CPU-friendly text and financial analysis, store structured results in MongoDB, and control contact verification and simulated payment states. A restricted worker is planned for optional audio and video processing. The essential pause-and-verify path uses a separate demo inbox and works independently of media models and live notifications.
 
 The proposed stack is React and Vite, Tailwind CSS, React Router, Recharts, and a `fetch` wrapper. The backend uses Python, FastAPI, Uvicorn, Pydantic v2, MongoDB with PyMongo Async, signed JWT access tokens, and Argon2id. Pytest and optional Postman collections cover development checks. Optional media uses FFmpeg and a small multilingual Whisper model, with OpenCV, PyTorch, Transformers, or scikit-learn added where justified. Hosting and exact dependency versions are pending. [Architecture and compatibility review](docs/ARCHITECTURE.md)
+
+## Phase 9 trusted-contact demo
+
+Phase 9 adds owner-scoped contact enrollment, explicit consent, a separate synthetic inbox, one-time incident review links, and a final owner review for simulator records. Verification timelines come from retained owner-scoped audit events; minimized JSON and print-to-PDF reports use saved verification details. The demo inbox accepts only assigned `@demo.invalid` labels, keeps pending link material in process memory, and sends no external contact email. Firebase Authentication handles account verification and password recovery; TrustGate contact and security notifications remain unavailable externally. Contact confirmation does not complete a payment; all completion remains a simulation state.
 
 ## Development status and roadmap
 
@@ -56,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Setu
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 DatabaseStart
 ```
 
-Run the following in two separate PowerShell windows, both at the project root. Open `http://127.0.0.1:5173` to see live service status. The API is at `http://127.0.0.1:8000/api/v1`.
+Run the following in two separate PowerShell windows, both at the project root. Open `http://localhost:5173` to see live service status. The API is at `http://127.0.0.1:8000/api/v1`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Backend
@@ -65,7 +68,18 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Fron
 
 Use the same script with `TestBackend`, `TestDatabase`, `TestFrontend`, `Lint`, `Build`, or `Check`. The database suite requires the running workspace replica set. Stop Vite and FastAPI with `Ctrl+C` in their terminals, then run `DatabaseStop` to preserve the local database files for the next session. [Testing and troubleshooting](docs/DEVELOPMENT_SETUP.md#check-and-test)
 
-Open `/register` and use an email address you control plus a passphrase of at least 15 characters. Then sign in at `/login` and view `/profile`. When live Resend is configured, verify the mailbox before sign-in; without it, email ownership is not verified and delivery-dependent account recovery is unavailable. The Backend command creates local authentication keys inside the ignored, access-controlled `.local/auth` folder. Optional provider setup is described in [EMAIL_AI_SETUP.md](docs/EMAIL_AI_SETUP.md). [Authentication guide](docs/AUTHENTICATION_GUIDE.md)
+Open `/register` and use an email address you control plus a passphrase of at least 15 characters. Firebase Email/Password and Google authentication require the privately configured Firebase project ID, Web API key, and Web App ID; see [Firebase Authentication setup](docs/FIREBASE_AUTH_SETUP.md). Firebase's hosted action pages handle verification and password reset. TrustGate-specific external notifications are unavailable. The backend keeps its local authentication keys in the ignored, restricted `.local/auth-current` directory through `TRUSTGATE_AUTH_DIR`. [Authentication guide](docs/AUTHENTICATION_GUIDE.md)
+
+## Local authentication and connectivity verification - 2026-12-14
+
+The current local services are running on MongoDB `27028`, FastAPI `8000`, and Vite `5173`. The reported API 502s were caused by Windows denying `scripts/local_auth.py` access to the older `.local/auth` directory before FastAPI could start. The original keys were preserved. This workspace now uses the ignored, restricted `.local/auth-current` directory through `TRUSTGATE_AUTH_DIR`; keep it stable across backend restarts or browser sessions will need a new sign-in. To start another backend process from the project root, set the override first:
+
+```powershell
+$env:TRUSTGATE_AUTH_DIR = (Join-Path (Get-Location) '.local\auth-current')
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Backend
+```
+
+The earlier API 502 root cause was FastAPI failing before bind because Windows denied access to the previous auth-key directory; `TRUSTGATE_AUTH_DIR` preserves the keys under `.local/auth-current`. Current Firebase implementation and verification status are recorded in the [Firebase report](docs/FIREBASE_AUTHENTICATION_REPORT.md), [authentication report](docs/AUTHENTICATION_VERIFICATION_REPORT.md), [email delivery guide](docs/EMAIL_DELIVERY_GUIDE.md), [console/network audit](docs/CONSOLE_AND_NETWORK_AUDIT.md), and [manual test report](docs/MANUAL_END_TO_END_TEST_REPORT.md). The live Firebase password endpoint was reached with a synthetic invalid credential pair and returned the expected generic `401`; successful account authentication, provider email acceptance, inbox receipt, and Google popup remain pending manual verification. Phase 10 remains partial; Phase 11 and Phase 12 have not started.
 
 ## Scan a message
 
@@ -80,3 +94,14 @@ To enable model predictions, obtain the official UCI dataset, verify its checksu
 - A familiar face or voice and a trusted contact's confirmation each provide limited evidence. Real decisions require independent checks through known channels. If asked to share a password, OTP, or banking credential, stop and contact the institution using a channel you already trust.
 
 Start with the [cybersecurity learning guide](docs/CYBERSECURITY_BASICS.md), [requirements](docs/REQUIREMENTS.md), or [threat model](docs/THREAT_MODEL.md).
+
+## Phase 10 integration status
+
+The Phase 10 branch integrates consented video jobs with owner-scoped history, central risk assessment, dashboard counts, and reports. Upload admission returns `202`; a separate worker consumes a MongoDB-backed queue capped at ten waiting jobs. Owners can cancel queued jobs. Media processing uses a cancellable child process, fixed FFmpeg arguments, file-only protocol access, and process-tree termination on timeout. An independent cleanup command and Kubernetes worker/cleanup templates are included.
+TrustGate AI is an educational cybersecurity prototype for people deciding how to respond to suspicious financial requests. It explains signals such as urgency, secrecy, requests for credentials, and unfamiliar recipients, and demonstrates a simulated pause-and-review workflow.
+
+The Phase 10 integration checkpoint 18a74cf is on the feature branch. The finalization hardening was committed as e447e7a and pushed to origin/feature/phase-10-product-integration. Phase 10 remains partial: the Windows worker is not an OS sandbox, the Kubernetes image/network/storage templates have not been built or applied, and CPU/memory/disk enforcement plus CNI egress rules remain unverified. Keep video disabled by default. No validated visual deepfake or synthetic-voice model is configured. See the [Phase 10 report](docs/PHASE_10_IMPLEMENTATION_REPORT.md), [multimodal guide](docs/MULTIMODAL_INTEGRATION_GUIDE.md), and [test report](docs/END_TO_END_TEST_REPORT.md).
+
+## Firebase authentication status
+
+Firebase authentication is active in the local FastAPI process. The backend loaded the Firebase project settings from the ignored `backend/.env`, and `/api/v1/auth/firebase-config` returns the expected public SDK configuration directly and through Vite. The root-level path `backend.env` does not exist; `backend/.env` is the file the application loads. Health, database readiness, and CSRF return `200`; anonymous protected-profile requests return the expected `401`. A real Firebase sign-in request with a reserved synthetic identity returned `401 invalid_credentials`, confirming the live email/password request path without creating an account or sending email. Registration, successful sign-in, email actions, Google popup, password reset, and browser Console/Network inspection still require your manual account and mailbox actions. Unsupported TrustGate-specific external notifications remain unavailable. See the Firebase and manual verification reports for exact results.

@@ -178,4 +178,13 @@ async def cancel(
 ):
     rid = correlation(request)
     await service.throttle(owner, rid, write=True)
-    return await service.cancel(owner, ObjectId(transaction_id), data.expectedVersion, rid)
+    verification = request.app.state.verification_service
+    if verification is None:
+        raise ApiError(
+            503,
+            "verification_unavailable",
+            "Simulated payment review is unavailable.",
+            correlation=rid,
+        )
+    await verification.initialize()
+    return await verification.review(owner, ObjectId(transaction_id), data, rid)

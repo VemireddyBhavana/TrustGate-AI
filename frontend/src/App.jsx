@@ -25,11 +25,22 @@ const VideoScanner = lazy(() =>
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
 const SystemStatusPage = lazy(() => import('./pages/SystemStatusPage.jsx'))
 const SecurityAssistantPage = lazy(() => import('./pages/SecurityAssistantPage.jsx'))
+const RiskWorkspace = lazy(() => import('./pages/RiskWorkspace.jsx'))
+const RiskDetailPage = lazy(() => import('./pages/RiskDetailPage.jsx'))
+const verificationPages = () => import('./pages/VerificationPages.jsx')
+const ContactsPage = lazy(() => verificationPages().then(module => ({ default: module.ContactsPage })))
+const VerificationCenterPage = lazy(() => verificationPages().then(module => ({ default: module.VerificationCenterPage })))
+const VerificationTimelinePage = lazy(() => verificationPages().then(module => ({ default: module.VerificationTimelinePage })))
+const ContactReviewPage = lazy(() => verificationPages().then(module => ({ default: module.ContactReviewPage })))
+const DemoInboxPage = lazy(() => verificationPages().then(module => ({ default: module.DemoInboxPage })))
+const VerificationReportPage = lazy(() => import('./pages/VerificationReportPage.jsx'))
 
 export default function App() {
   return (
     <MotionConfig reducedMotion="user"><Suspense fallback={<LoadingState label="Opening page…" />}><Routes>
       <Route index element={<LandingPage />} />
+      <Route path="contact-review/:id" element={<ContactReviewPage />} />
+      <Route path="demo-inbox" element={<DemoInboxPage />} />
       <Route path="privacy" element={<Guidance kind="privacy" />} />
       <Route path="help" element={<Guidance />} />
       <Route element={<AccountLayout />}>
@@ -49,6 +60,13 @@ export default function App() {
           <Route path="scan" element={<MessageScanner />} />
           <Route path="audio" element={<AudioScanner />} />
           <Route path="video" element={<VideoScanner />} />
+          <Route path="risk" element={<RiskWorkspace />} />
+          <Route path="risk/:id" element={<RiskDetailPage />} />
+          <Route path="risk/:id/report" element={<ReportPage combined />} />
+          <Route path="contacts" element={<ContactsPage />} />
+          <Route path="verifications" element={<VerificationCenterPage />} />
+          <Route path="verifications/:id/report" element={<VerificationReportPage />} />
+          <Route path="verifications/:id" element={<VerificationTimelinePage />} />
           <Route path="incidents" element={<HistoryPage />} />
           <Route path="incidents/:id" element={<IncidentPage />} />
           <Route path="reports" element={<HistoryPage reports />} />

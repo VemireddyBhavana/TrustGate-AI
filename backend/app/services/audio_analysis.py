@@ -120,6 +120,10 @@ class AudioAnalyzer:
             raise AudioFailure(422, "audio_input_path", "Audio must be in private local storage.")
         pcm = read_pcm(path, self.settings.audio_max_bytes, self.settings.audio_max_seconds)
         with TemporaryDirectory(prefix="decode-", dir=self.workspace) as scratch:
+            if getattr(self.settings, "video_shared_storage", False):
+                from app.analysis.video.storage import ensure_video_directory
+
+                ensure_video_directory(Path(scratch), shared_group=True)
             work = Path(scratch)
             meta, samples = decode_pcm(
                 pcm, work, self.ffmpeg, self.ffprobe, self.settings.audio_max_seconds

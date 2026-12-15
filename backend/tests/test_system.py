@@ -67,7 +67,6 @@ def test_money_and_experimental_defaults():
     assert not config.enable_video_analysis
     assert not config.enable_deepfake_audio
     assert not config.enable_deepfake_video
-    assert not config.enable_live_email
 
 
 def test_configured_credentials_stay_out_of_system_responses():
@@ -81,7 +80,7 @@ def test_configured_credentials_stay_out_of_system_responses():
 
 
 def test_cors_allows_only_configured_origin():
-    origin = "http://127.0.0.1:5173"
+    origin = "http://localhost:5173"
     with TestClient(create_app(settings(cors_allowed_origins=[origin]))) as test_client:
         route = "/api/v1/health"
         allowed = test_client.options(
@@ -89,7 +88,10 @@ def test_cors_allows_only_configured_origin():
         )
         denied = test_client.options(
             route,
-            headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+            headers={
+                "Origin": "https://evil.example.invalid",
+                "Access-Control-Request-Method": "GET",
+            },
         )
         assert allowed.status_code == 200
         assert allowed.headers["access-control-allow-origin"] == origin

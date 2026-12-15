@@ -24,6 +24,14 @@ const snapshot = {
   timeline: [],
   indicatorCategories: [{ key: 'urgency', count: 4 }],
   paymentStates: [{ key: 'paused', count: 1 }],
+  verificationSummary: {
+    activeContacts: 2,
+    pending: 3,
+    confirmed: 1,
+    denied: 2,
+    expired: 4,
+    revoked: 0,
+  },
   recentIncidents: [{
     id: 'saved-incident',
     analysisId: 'saved-analysis',
@@ -65,6 +73,9 @@ test('renders dashboard totals and recent incidents from the API response', asyn
   expect(statistics.getByText('17', { exact: true })).toBeTruthy()
   expect(statistics.getByText('8', { exact: true })).toBeTruthy()
   expect(statistics.getByText('4', { exact: true })).toBeTruthy()
+  const verification = screen.getByRole('heading', { name: 'Trusted-contact verification' }).closest('section')
+  expect(within(verification).getByText('Active contacts').parentElement.querySelector('dd').textContent).toBe('2')
+  expect(within(verification).getByText('Waiting for response').parentElement.querySelector('dd').textContent).toBe('3')
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/dashboard'))).toBe(true)
 })
 
@@ -73,4 +84,16 @@ test('reports dashboard failure instead of presenting invented zero counts', asy
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.queryByRole('definition')).toBeNull()
   expect(screen.queryByText('No incidents yet')).toBeNull()
+})
+
+test('shows combined assessment counts and categories from the dashboard response', async () => {
+  visit(response(200, { ...snapshot, risk: {
+    totalAssessments: 3, requiresReview: 2, restrictedSimulationAttempts: 1,
+    evidenceModalities: ['message', 'audio'],
+    concerns: [{ key: 'restricted', count: 2 }],
+    recent: [{ id: 'a'.repeat(24), concern: 'restricted', createdAt: '2026-12-10T12:00:00Z' }],
+  } }))
+  expect(await screen.findByRole('heading', { name: 'Combined risk assessments' }, { timeout: 5000 })).toBeTruthy()
+  expect(screen.getByText('Saved evidence types: Message, Audio')).toBeTruthy()
+  expect(screen.getByRole('link', { name: /Restricted/ }).getAttribute('href')).toBe(`/risk/${'a'.repeat(24)}`)
 })

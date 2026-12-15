@@ -205,7 +205,7 @@ function HistoryList({ pages, changePage, kind, query, reports }) {
   if (!state.data.items.length && pages.length === 1) {
     return kind || query
       ? <p>No saved incidents match these filters.</p>
-      : <p>No messages analyzed yet and no recordings saved. <Link to="/scan">Scan a suspicious message</Link> or <Link to="/audio">scan a recording</Link> to begin.</p>
+      : <p>No evidence saved yet. <Link to="/scan">Scan a suspicious message</Link> or <Link to="/audio">analyze audio</Link> or <Link to="/video">analyze video</Link> to begin.</p>
   }
   return (
     <>
@@ -213,7 +213,7 @@ function HistoryList({ pages, changePage, kind, query, reports }) {
         {state.data.items.map((incident) => (
           <li key={incident.id}>
             <Link to={reports ? `/reports/${incident.kind}/${incident.id}` : `/incidents/${incident.id}`}>
-              {reports ? `${incident.kind === 'audio' ? 'Audio' : 'Message'} report · ${resultDate(incident.createdAt)}` : incident.preview}
+              {reports ? `${incident.kind === 'audio' ? 'Audio' : incident.kind === 'video' ? 'Video' : 'Message'} report · ${resultDate(incident.createdAt)}` : incident.preview}
             </Link>
             <p className="account-help">{incident.kind} · {incident.source} · {incident.status} · {incident.indicatorCount} indicators {reports ? '' : `· ${resultDate(incident.createdAt)}`}</p>
             <p className="account-help">Reference {incident.id}</p>
@@ -242,7 +242,7 @@ export function HistoryPage({ reports = false }) {
       setQuery(form.get('query').trim())
       setPages([null])
     }}>
-      <label>Incident type<select name="kind"><option value="">Message and audio</option><option value="message">Message</option><option value="audio">Audio</option></select></label>
+      <label>Incident type<select name="kind"><option value="">All evidence</option><option value="message">Message</option><option value="audio">Audio</option><option value="video">Video</option></select></label>
       <label>Search saved evidence<input name="query" maxLength={80} /></label>
       <button type="submit" className="secondary-action">Apply filters</button>
     </form>
@@ -254,9 +254,8 @@ function IncidentResult({ id }) {
   const result = useRead(`/incidents/${encodeURIComponent(id)}`)
   if (result.loading) return <p role="status">Loading incident…</p>
   if (result.error) return <section className="account-panel"><h1>Incident details</h1><RequestError error={result.error} /></section>
-  if (result.data.kind === 'audio') return <AudioResult incident={result.data} />
   if (result.data.kind === 'video') return <VideoResult incident={result.data} />
-  return <Results incident={result.data} />
+  return result.data.kind === 'audio' ? <AudioResult incident={result.data} /> : <Results incident={result.data} />
 }
 
 export function IncidentPage() {

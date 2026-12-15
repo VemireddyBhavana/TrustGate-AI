@@ -16,7 +16,9 @@ from app.api.routes import (
     explanations,
     financial,
     messages,
+    risk,
     system,
+    verification,
     video,
 )
 from app.core.config import Settings, load_settings
@@ -30,6 +32,8 @@ from app.services.auth import AuthService
 from app.services.financial import FinancialService
 from app.services.gemini import GeminiExplanationService
 from app.services.messages import MessageService
+from app.services.risk import RiskService
+from app.services.verification import VerificationService
 
 
 def create_app(settings: Settings | None = None, *, auth_collection_prefix: str = "") -> FastAPI:
@@ -44,6 +48,8 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
         app.state.auth_service = None
         app.state.message_service = None
         app.state.financial_service = None
+        app.state.risk_service = None
+        app.state.verification_service = None
         app.state.audio_analyzer = None
         app.state.gemini_service = None
         app.state.audio_slots = Semaphore(1)
@@ -61,6 +67,8 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
             scanner = await to_thread.run_sync(Scanner, config.scam_model_path)
             app.state.message_service = MessageService(scanner, app.state.auth_service)
             app.state.financial_service = FinancialService(app.state.message_service)
+            app.state.risk_service = RiskService(app.state.financial_service)
+            app.state.verification_service = VerificationService(app.state.financial_service)
             app.state.gemini_service = GeminiExplanationService(
                 config,
                 app.state.auth_service,
@@ -74,12 +82,15 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
             if await app.state.database.is_ready():
                 try:
                     await app.state.auth_service.initialize()
+                    await app.state.verification_service.initialize()
                 except (PyMongoError, RuntimeError):
                     logger.warning("auth_database_unavailable")
         logger.info("api_started")
         try:
             yield
         finally:
+            if app.state.auth_service is not None:
+                await app.state.auth_service.close()
             if app.state.database is not None:
                 await app.state.database.close()
             logger.info("api_stopped")
@@ -138,5 +149,7 @@ def create_app(settings: Settings | None = None, *, auth_collection_prefix: str 
     app.include_router(dashboard.router, prefix=prefix)
     app.include_router(financial.router, prefix=prefix)
     app.include_router(explanations.router, prefix=prefix)
+    app.include_router(risk.router, prefix=prefix)
+    app.include_router(verification.router, prefix=prefix)
     app.include_router(video.router, prefix=prefix)
     return app

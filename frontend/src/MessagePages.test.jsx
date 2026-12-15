@@ -17,6 +17,7 @@ const fixture = { id: 'incident-example', source: 'sms', createdAt: '2026-12-09T
 const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, headers: { get: () => null } })
 
 function visit(path, handler, signedIn = true) {
+  vi.spyOn(document, 'cookie', 'get').mockReturnValue(signedIn ? '__Host-tg-csrf=test-token' : '')
   const fetcher = vi.fn((url, options) => {
     if (url.endsWith('/users/me')) return Promise.resolve(reply(signedIn ? 200 : 401, signedIn ? { displayName: 'Fixture owner' } : {}))
     return Promise.resolve(handler(url, options))
@@ -79,7 +80,7 @@ test.each([503, 401])('scanner renders error HTTP %s without a result', async (s
 
 test('new account history is empty and renders the scan link', async () => {
   visit('/incidents', () => reply(200, { items: [], nextCursor: null }))
-  expect(await screen.findByText(/No messages analyzed yet/, {}, { timeout: 5000 })).toBeTruthy()
+  expect(await screen.findByText(/No evidence saved yet/, {}, { timeout: 5000 })).toBeTruthy()
 })
 
 test('loads an incident detail from the history response', async () => {

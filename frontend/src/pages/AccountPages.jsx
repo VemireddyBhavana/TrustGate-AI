@@ -1,8 +1,15 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, Fingerprint, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import useAccount from '../hooks/useAccount.js'
-import { protectedRequest, registerAccount } from '../services/auth.js'
+import { completePasswordReset, protectedRequest, registerAccount } from '../services/auth.js'
+import {
+  beginGoogleSignIn,
+  clearFirebaseClientSession,
+  linkGoogleAfterPassword,
+  prepareFirebaseAuth,
+} from '../services/firebase.js'
+import { reauthenticateWithGoogle } from '../services/auth.js'
 import usePrivateRead from '../hooks/usePrivateRead.js'
 import { Badge, Brand, ErrorState, LoadingState, PageHeader, Toast } from '../components/ui.jsx'
 import ShieldVisual from '../components/ShieldVisual.jsx'
@@ -12,12 +19,48 @@ function message(error, registration = false) {
     return error.retryAfter > 0 ? `Try again in ${error.retryAfter} seconds.` : 'Too many attempts. Try again shortly.'
   }
   if (error?.status === 401) return 'Email or password is incorrect.'
-  if (error?.status === 409) return 'Registration could not be completed. Try signing in or use a different demo email.'
+  if (error?.status === 403 && error.message === 'email_unverified') {
+    return 'Verify your email address before signing in. Check your inbox or request another verification email.'
+  }
+  if (error?.code === 'account_linking_required') return 'This existing account needs a one-time ownership check. Enter its current TrustGate password to link Google and keep its records.'
+  if (error?.status === 409) return 'Registration could not be completed. Try signing in or use a different email.'
   if (error?.status === 422) return registration
     ? 'Check your name, email address, and passphrase requirements.' : 'Check the email address and password format.'
-  if (error?.message === 'email_verification_required') return 'Verify your email address before signing in.'
   if (error?.status === 403) return 'Refresh the page and try again.'
   return 'Could not complete the request. Check the local services and try again.'
+}
+
+export function googleMessage(error) {
+  const code = error?.code
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google sign-in was canceled. Try again when you are ready.'
+  }
+  if (code === 'auth/popup-blocked') return 'Allow popups for localhost, then try Google sign-in again.'
+  if (code === 'auth/unauthorized-domain') return 'This address is not authorized in Firebase Authentication.'
+  if (code === 'auth/auth-domain-config-required') return 'Firebase is missing its authentication domain configuration.'
+  if (code === 'auth/operation-not-allowed') return 'Google sign-in is not enabled for this Firebase project.'
+  if (code === 'auth/invalid-oauth-client-id') return 'Firebase rejected the Google OAuth client configuration.'
+  if (code === 'auth/network-request-failed') return 'Google sign-in could not reach Firebase. Check the network and try again.'
+  if (code === 'auth/internal-error') return 'Firebase could not complete the Google sign-in callback. Check the Google OAuth redirect configuration.'
+  if (code === 'auth/account-exists-with-different-credential') return 'This Google address already uses a password account. Enter that account’s password to link Google.'
+  if (code === 'account_linking_required') return 'An existing TrustGate profile matches this verified Google address. Enter its current TrustGate password once to link the accounts and keep its records.'
+  if (code === 'firebase_identity_conflict') return 'This TrustGate account is linked to a different Firebase identity. Sign in with its original method or use account recovery.'
+  if (error?.status === 401) return 'TrustGate AI could not verify the Google sign-in. Try again; if it repeats, report this error without sharing your token.'
+  if (error?.status === 429) return error.retryAfter > 0
+    ? `Too many Google sign-in attempts. Try again in ${error.retryAfter} seconds.`
+    : 'Too many Google sign-in attempts. Try again shortly.'
+  if (error?.status === 403) return 'Google sign-in was blocked by a security check. Refresh the page and try again.'
+  if (error?.status === 503) return 'Google authentication is temporarily unavailable. Try again shortly.'
+  if (typeof code === 'string' && /^[A-Za-z0-9_./-]{1,80}$/.test(code)) {
+    return `Google sign-in failed (${code}). Check the Firebase Google sign-in settings and try again.`
+  }
+  if (Number.isInteger(error?.status)) {
+    return `Google sign-in failed (HTTP ${error.status}). Refresh the page and try again.`
+  }
+  if (typeof error?.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(error.name)) {
+    return `Google sign-in failed (${error.name}). Refresh the page and try again.`
+  }
+  return 'Google sign-in failed (unknown_error). Refresh the page and try again.'
 }
 
 export function AccountLayout() {
@@ -33,6 +76,52 @@ export function AccountForm({ registration = false }) {
   const [busy, setBusy] = useState(false)
   const [visible, setVisible] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const [googleReady, setGoogleReady] = useState(false)
+  const [googleProblem, setGoogleProblem] = useState('')
+  const [pendingGoogleCredential, setPendingGoogleCredential] = useState(null)
+  const [pendingGoogleToken, setPendingGoogleToken] = useState('')
+  const [linkEmail, setLinkEmail] = useState(location.state?.email ?? '')
+  const [resetFeedback, setResetFeedback] = useState('')
+  const resetState = useRef('')
+  const resetStarted = useRef(false)
+  const linkingGoogle = Boolean(pendingGoogleCredential || pendingGoogleToken)
+  const hasResetCallback = new URLSearchParams(location.search).get('passwordReset') === '1'
+
+  useEffect(() => {
+    let active = true
+    prepareFirebaseAuth().then(() => {
+      if (active) setGoogleReady(true)
+    }).catch(() => {
+      if (active) setGoogleProblem('Google sign-in is not configured. Email and password sign-in remain available.')
+    })
+    return () => { active = false }
+  }, [])
+
+  const finishPasswordReset = useCallback(async () => {
+    try {
+      await completePasswordReset(resetState.current)
+      resetState.current = ''
+      await account.restore()
+      setResetFeedback('Password reset completed. Existing TrustGate AI sessions were signed out. Sign in with your new password.')
+      navigate('/login', { replace: true, state: { passwordChanged: true } })
+    } catch (error) {
+      setResetFeedback(error?.status === 404
+        ? 'This session update receipt is invalid, expired, or already used. Sign in again and check your account security.'
+        : 'The password reset page returned, but TrustGate AI could not close the existing sessions. Retry the security update before continuing.')
+    }
+  }, [account, navigate])
+
+  useEffect(() => {
+    if (!hasResetCallback || resetStarted.current) return
+    resetStarted.current = true
+    resetState.current = new URLSearchParams(location.hash.slice(1)).get('state') ?? ''
+    window.history.replaceState(window.history.state, '', location.pathname)
+    if (!resetState.current) {
+      setResetFeedback('Firebase returned without a session update receipt. Sign in again to refresh this browser session.')
+      return
+    }
+    void finishPasswordReset()
+  }, [finishPasswordReset, hasResetCallback, location.hash, location.pathname, location.search])
 
   async function submit(event) {
     event.preventDefault()
@@ -44,6 +133,30 @@ export function AccountForm({ registration = false }) {
     const payload = { email: data.get('email'), password: data.get('password') }
     event.currentTarget.elements.password.value = ''
     try {
+      if (linkingGoogle) {
+        if (pendingGoogleCredential) {
+          const linked = await linkGoogleAfterPassword(
+            payload.email,
+            payload.password,
+            pendingGoogleCredential,
+          )
+          try {
+            await account.loginGoogle(linked.idToken)
+          } catch (error) {
+            if (error?.code !== 'account_linking_required') throw error
+            setPendingGoogleCredential(null)
+            setPendingGoogleToken(linked.idToken)
+            await account.migrateGoogle(linked.idToken, payload.password)
+          }
+        } else {
+          await account.migrateGoogle(pendingGoogleToken, payload.password)
+        }
+        setPendingGoogleCredential(null)
+        setPendingGoogleToken('')
+        await clearFirebaseClientSession()
+        navigate('/dashboard', { replace: true })
+        return
+      }
       if (registration) {
         const result = await registerAccount({ ...payload, displayName: data.get('displayName') })
         navigate('/login', {
@@ -62,7 +175,43 @@ export function AccountForm({ registration = false }) {
     }
   }
 
-  if (account.profile) return <Navigate to="/dashboard" replace />
+  async function googleSignIn() {
+    if (submitting.current || !googleReady) return
+    submitting.current = true
+    setBusy(true)
+    setFeedback('')
+    setPendingGoogleCredential(null)
+    setPendingGoogleToken('')
+    try {
+      const popup = beginGoogleSignIn()
+      const { idToken, email } = await popup
+      if (email) setLinkEmail(email)
+      try {
+        await account.loginGoogle(idToken)
+      } catch (error) {
+        await clearFirebaseClientSession()
+        if (error?.code === 'account_linking_required') {
+          setPendingGoogleToken(idToken)
+          setFeedback(googleMessage(error))
+          return
+        }
+        throw error
+      }
+      await clearFirebaseClientSession()
+      navigate('/dashboard', { replace: true })
+    } catch (error) {
+      if (error?.pendingGoogleCredential) {
+        setPendingGoogleCredential(error.pendingGoogleCredential)
+        setLinkEmail(error?.customData?.email ?? '')
+      }
+      setFeedback(googleMessage(error))
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
+
+  if (account.profile && !hasResetCallback) return <Navigate to="/dashboard" replace />
   return (
     <main className="auth-page">
       <aside className="auth-cover" aria-label="TrustGate AI">
@@ -74,35 +223,46 @@ export function AccountForm({ registration = false }) {
         <div className="auth-mobile-brand"><Brand /></div>
     <section className="account-panel" aria-labelledby="account-title">
       <span className="tile-icon"><LockKeyhole size={24} aria-hidden="true" /></span>
-      <h1 id="account-title">{registration ? 'Create a demo account' : 'Sign in'}</h1>
+      <h1 id="account-title">{linkingGoogle ? 'Link your Google account' : registration ? 'Create a demo account' : 'Sign in'}</h1>
+      {resetFeedback && <p role={resetState.current ? 'alert' : 'status'}>{resetFeedback}</p>}
+      {resetState.current && <button className="retry-button" type="button" onClick={() => void finishPasswordReset()}>Retry session security update</button>}
+      {!registration && new URLSearchParams(location.search).get('emailVerified') === '1' && <p role="status">Email verified by Firebase. You can sign in now.</p>}
       {!registration && location.state?.passwordChanged && <p role="status">
-        Password changed. All sessions were signed out. The security email status is {location.state.notificationStatus ?? 'unavailable'}; inbox delivery is not confirmed.
+        Password changed. All TrustGate AI sessions were signed out.
       </p>}
       {!registration && location.state?.registered && <p role="status">
-        {location.state.verificationEmail === 'accepted'
-          ? 'Account created. Resend accepted by the email service; inbox delivery is not confirmed.'
-          : location.state.verificationEmail === 'failed'
-            ? 'Account created, but the email service could not accept verification. Request another email below.'
-            : 'Account created. Email sending is not configured; verification can be requested again after setup.'}
+        {location.state.verificationEmail === 'requested'
+          ? 'Account created. Firebase accepted the verification email request; inbox delivery is not confirmed.'
+          : 'Account created. Firebase email sending was unavailable; request another verification email below.'}
       </p>}
       {!registration && (account.problem === 'expired' || location.state?.expired) && <p role="status">Your session ended. Sign in again.</p>}
       {feedback && <p className="account-error" role="alert">{feedback}</p>}
       <form className="account-form" onSubmit={submit}>
-        {registration && <label>Display name<input name="displayName" autoComplete="name" required maxLength={80} /></label>}
-        <label>Email address<input name="email" type="email" autoComplete="username" required maxLength={254} defaultValue={!registration ? location.state?.email ?? '' : undefined} /></label>
-        {registration && <p className="account-help">Use an address you control. Email ownership is verified when live email is configured.</p>}
-        <label htmlFor="account-password">Password</label>
+        {registration && !linkingGoogle && <label>Display name<input name="displayName" autoComplete="name" required maxLength={80} /></label>}
+        <label>{linkingGoogle ? 'Google account email' : 'Email address'}<input name="email" type="email" autoComplete="username" required maxLength={254} value={linkingGoogle ? linkEmail : undefined} defaultValue={!linkingGoogle ? (!registration ? location.state?.email ?? '' : undefined) : undefined} readOnly={linkingGoogle} /></label>
+        {linkingGoogle && <p className="account-help">This is a one-time link. Your existing incidents and financial records stay on the same TrustGate profile. If you cannot access this password, use Forgot password before restarting Google sign-in.</p>}
+        {registration && !linkingGoogle && <p className="account-help">Firebase sends a verification link to an address you control. Sign-in requires a verified address.</p>}
+        <label htmlFor="account-password">{linkingGoogle ? 'Existing account password' : 'Password'}</label>
         <div className="password-control">
-          <input id="account-password" name="password" type={visible ? 'text' : 'password'} autoComplete={registration ? 'new-password' : 'current-password'} required minLength={registration ? 15 : 1} maxLength={128} />
+          <input id="account-password" name="password" type={visible ? 'text' : 'password'} autoComplete={registration && !linkingGoogle ? 'new-password' : 'current-password'} required minLength={registration && !linkingGoogle ? 15 : 1} maxLength={128} />
           <button type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible((value) => !value)}>{visible ? <EyeOff size={19} /> : <Eye size={19} />}</button>
         </div>
-        {registration && <p className="account-help">Use at least 15 characters. Longer passphrases are welcome.</p>}
-        <button type="submit" className="retry-button" disabled={busy}>{busy ? 'Please wait…' : registration ? 'Create account' : 'Sign in'}</button>
+        {registration && !linkingGoogle && <p className="account-help">Use at least 15 characters. Longer passphrases are welcome.</p>}
+        <button type="submit" className="retry-button" disabled={busy} aria-busy={busy}>{busy && <span className="spinner" aria-hidden="true" />}{busy ? 'Please wait…' : linkingGoogle ? 'Verify and link Google' : registration ? 'Create account' : 'Sign in'}</button>
       </form>
-      <p><Link to={registration ? '/login' : '/register'}>{registration ? 'Sign in instead' : 'Create an account'}</Link></p>
-      {!registration && <div className="account-links">
-        <Link to="/forgot-password">Forgot password?</Link>
-        <Link to="/resend-verification" state={{ email: location.state?.email }}>Resend verification email</Link>
+      {!linkingGoogle && <>
+        <div className="google-divider" aria-hidden="true"><span>or</span></div>
+        <button className="google-signin" type="button" onClick={() => void googleSignIn()} disabled={busy || !googleReady} aria-busy={busy}>
+          <span className="google-mark" aria-hidden="true">G</span>
+          {busy && <span className="spinner" aria-hidden="true" />}{busy ? 'Opening Google…' : 'Continue with Google'}
+        </button>
+      </>}
+      {linkingGoogle && <button className="retry-button" type="button" disabled={busy} onClick={() => { setPendingGoogleCredential(null); setPendingGoogleToken(''); setLinkEmail(''); setFeedback(''); void clearFirebaseClientSession() }}>Cancel Google linking</button>}
+      {googleProblem && <p className="account-help" role="status">{googleProblem}</p>}
+      {!linkingGoogle && <p><Link to={registration ? '/login' : '/register'}>{registration ? 'Sign in instead' : 'Create an account'}</Link></p>}
+      {(!registration || linkingGoogle) && <div className="account-links">
+        <Link to="/forgot-password" state={{ email: linkEmail || location.state?.email }}>Forgot password?</Link>
+        {!registration && <Link to="/resend-verification" state={{ email: location.state?.email }}>Resend verification email</Link>}
       </div>}
     </section>
       </div>
@@ -124,11 +284,14 @@ export function ProfilePage() {
     setFeedback('')
     setSaved(false)
     try {
-      await account.updateProfile({
+      const profileUpdate = {
         displayName: data.get('name'),
         locale: data.get('locale'),
-        securityAlertsEnabled: data.get('securityAlertsEnabled') === 'on',
-      })
+      }
+      if (!event.currentTarget.elements.securityAlertsEnabled.disabled) {
+        profileUpdate.securityAlertsEnabled = data.get('securityAlertsEnabled') === 'on'
+      }
+      await account.updateProfile(profileUpdate)
       setSaved(true)
     } catch (error) {
       setFeedback(message(error))
@@ -144,7 +307,7 @@ export function ProfilePage() {
   if (!profile) return <Navigate to="/login" replace state={{ expired: account.problem === 'expired' }} />
   return (
     <>
-      <PageHeader title="Your profile" description="Manage your account details, language, and optional security email alerts." icon={UserRound} />
+      <PageHeader title="Your profile" description="Manage your account details and language preference." icon={UserRound} />
       <div className="settings-grid">
         <section className="account-panel">
           <h2>Account details</h2>
@@ -160,8 +323,8 @@ export function ProfilePage() {
           <form className="account-form" key={profile.displayName + profile.locale + profile.securityAlertsEnabled} onSubmit={save}>
             <label>Display name<input name="name" autoComplete="name" defaultValue={profile.displayName} required maxLength={80} /></label>
             <label>Language preference<select name="locale" defaultValue={profile.locale ?? 'en'}><option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option></select></label>
-            <label className="settings-toggle"><input type="checkbox" name="securityAlertsEnabled" defaultChecked={profile.securityAlertsEnabled} /> Email me when an eligible financial assessment is paused or restricted.</label>
-            <p className="account-help">Requires a verified email and configured mail service. The alert omits payment amount and recipient details.</p>
+            <label className="settings-toggle"><input type="checkbox" name="securityAlertsEnabled" checked={profile.securityAlertsEnabled} disabled readOnly /> External email alerts are unavailable.</label>
+            <p className="account-help">Financial security findings remain visible in your saved assessments and dashboard. No notification email is sent.</p>
             <button className="retry-button" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
           </form>
           {feedback && <ErrorState>{feedback}</ErrorState>}
@@ -180,6 +343,8 @@ export function SecurityPage() {
   const [feedback, setFeedback] = useState('')
   const [passwordFeedback, setPasswordFeedback] = useState('')
   const [success, setSuccess] = useState('')
+  const passwordAvailable = account.profile?.authenticationMethods?.includes('password') ?? true
+  const googleAvailable = account.profile?.authenticationMethods?.includes('google.com') ?? false
 
   async function reauthenticate(event) {
     event.preventDefault()
@@ -199,10 +364,26 @@ export function SecurityPage() {
     try { await account.logout() } catch (error) { setFeedback(message(error)) } finally { setBusy(false) }
   }
 
+  async function reauthenticateGoogle() {
+    setBusy(true); setFeedback(''); setSuccess('')
+    try {
+      await prepareFirebaseAuth()
+      const popup = beginGoogleSignIn()
+      const { idToken } = await popup
+      await reauthenticateWithGoogle(idToken)
+      await clearFirebaseClientSession()
+      setSuccess('Google confirmed this session for sensitive actions.')
+      session.retry()
+    } catch (error) {
+      setFeedback(googleMessage(error))
+    } finally { setBusy(false) }
+  }
+
   async function changePassword(event) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
+    const currentPassword = data.get('currentPassword')
     const newPassword = data.get('newPassword')
     if (newPassword !== data.get('confirmPassword')) {
       setPasswordFeedback('The new passphrases do not match.')
@@ -211,11 +392,11 @@ export function SecurityPage() {
     form.reset()
     setBusy(true); setPasswordFeedback(''); setSuccess('')
     try {
-      const result = await protectedRequest('/auth/password/change', {
-        method: 'POST', payload: { newPassword },
+      await protectedRequest('/auth/password/change', {
+        method: 'POST', payload: { newPassword, currentPassword },
       })
       await account.restore()
-      navigate('/login', { replace: true, state: { passwordChanged: true, notificationStatus: result.notificationStatus } })
+      navigate('/login', { replace: true, state: { passwordChanged: true } })
     } catch (error) { setPasswordFeedback(message(error)) } finally { setBusy(false) }
   }
 
@@ -233,21 +414,28 @@ export function SecurityPage() {
         <button className="secondary-action" type="button" disabled={busy} onClick={logout}>Sign out this session</button>
       </section>
       <section className="account-panel">
-        <h2>Confirm your password</h2>
-        <form className="account-form" onSubmit={reauthenticate}>
+        <h2>Confirm this session</h2>
+        {passwordAvailable && <form className="account-form" onSubmit={reauthenticate}>
           <label>Password<input type="password" name="password" autoComplete="current-password" required maxLength={128} /></label>
           <button className="retry-button" disabled={busy}>{busy ? 'Confirming…' : 'Confirm password'}</button>
-        </form>
+        </form>}
+        {googleAvailable && <button className="google-signin" type="button" disabled={busy} onClick={() => void reauthenticateGoogle()}>
+          <span className="google-mark" aria-hidden="true">G</span>
+          {busy ? 'Please wait…' : 'Confirm with Google'}
+        </button>}
         {feedback && <ErrorState>{feedback}</ErrorState>}
       </section>
       <section className="account-panel">
         <h2>Change password</h2>
-        <p className="account-help">Confirm your current password above first. Changing it signs out every active session.</p>
+        {passwordAvailable ? <>
+        <p className="account-help">Enter your current password again to confirm this change. Changing it signs out every active session.</p>
         <form className="account-form" onSubmit={changePassword}>
+          <label>Current password<input type="password" name="currentPassword" autoComplete="current-password" required maxLength={128} /></label>
           <label>New passphrase<input type="password" name="newPassword" autoComplete="new-password" required minLength={15} maxLength={128} /></label>
           <label>Confirm new passphrase<input type="password" name="confirmPassword" autoComplete="new-password" required minLength={15} maxLength={128} /></label>
           <button className="retry-button" disabled={busy}>{busy ? 'Updating…' : 'Change password'}</button>
         </form>
+        </> : <p className="account-help">This Google account has no Firebase password. Sign in with Google; password changes are available only after a password provider is linked.</p>}
         {passwordFeedback && <ErrorState>{passwordFeedback}</ErrorState>}
       </section>
     </div>

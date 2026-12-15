@@ -1,5 +1,13 @@
 # Threat model
 
+## Phase 8 evidence aggregation
+
+Cross-account evidence substitution or lookup uses guessed incident, payment, report or cursor IDs. Every source join and read carries the authenticated owner's predicate. The API provides a common unavailable response for missing and foreign IDs. Cursors bind owner and concern filter.
+
+Tampered or repeated requests may try to add findings, override the concern, inflate repeated wording, reuse a request key with different sources, or apply an earlier decision to another beneficiary or amount. The API accepts bounded IDs only, reserves an owner-scoped request key, deduplicates related warning categories and evaluates policy from immutable stored context. Rechecking binding and source versions during simulator writes and sharing the owner fence protect against concurrent changes.
+
+The external explanation channel receives allowlisted finding codes, severity/source labels and bounded coverage. Model output is schema-validated and rendered as text. It has no route into the evaluator or simulator. Logs and report projections omit raw message, transcript, uploaded media and provider secrets.
+
 The assistant treats user text, stored evidence and provider output as untrusted. The browser sends the question to the first-party API, which maps known topics to a finite set before an external request. Reports render saved text as React text and fetch details through an owner-authenticated read endpoint. Printable exports omit evidence excerpts and transcripts to reduce inadvertent disclosure.
 
 ## Phase 5 financial threats
@@ -82,3 +90,9 @@ Impact 1 is a limited demo disruption, 2 is a role-scoped loss of privacy, confi
 ## Release and reassessment
 
 Review unresolved high residual risks at the Phase 11 gate. False negatives are an explicit product limitation even after test gates pass. A demonstrated control bypass blocks release until fixed, or the optional feature remains disabled. Revisit the threat model after any change to payment policy, delivery partner, browser trust boundary, identity mechanism, stored data, or model access. Test defenses with synthetic or consented fixtures in authorized environments under [TEST_PLAN.md](TEST_PLAN.md).
+
+## Phase 10 video residual risk
+
+Untrusted media is parsed by FFmpeg/FFprobe inside a cancellable child process. Fixed arguments, `shell=False`, a `file`-only protocol allowlist, bounded media dimensions/duration/frames, upload limits, process-tree timeout termination, and the worker-only MongoDB role reduce reachable capability. A separate cleanup entry point expires queued jobs and stale leases and removes only generated, age-bounded paths that are not active. MongoDB transaction tests cover concurrent queue reservations, cancellation, expiry, and cleanup safety.
+
+The Windows development host has no container runtime or OS sandbox configured. The worker shares the developer's OS identity and has no local hard CPU, memory, or disk quota. Kubernetes manifests specify non-root UID, read-only root, dropped capabilities, seccomp, resource bounds, private shared media storage, DNS/Mongo-only egress, and an independent cleanup CronJob; the cluster, NetworkPolicy enforcement, PVC, and image digest were not available for validation. A NetworkPolicy has no effect unless the cluster network plugin enforces it. The local lock is not distributed coordination, and the production deployment is deliberately single replica. Keep video disabled until deployment controls are applied and adversarial resource/failure cases are verified. Synthetic H.264 fixtures demonstrate integration behavior only, not decoder resilience or real-world detection accuracy.

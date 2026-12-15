@@ -1,12 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useOutletContext } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { Brand, ErrorState } from '../components/ui.jsx'
-import {
-  requestPasswordReset,
-  resendEmailVerification,
-  resetPassword,
-  verifyEmail,
-} from '../services/auth.js'
+import { requestPasswordReset, resendEmailVerification } from '../services/auth.js'
 
 function ActionLayout({ title, description, children }) {
   return (
@@ -31,37 +26,48 @@ function ActionLayout({ title, description, children }) {
 
 function submitMessage(error) {
   if (error?.status === 429) return 'Too many requests. Wait before trying again.'
+  if (error?.status === 401) return 'The email or password is incorrect.'
+  if (error?.status === 403 && error.message === 'email_unverified') {
+    return 'Verify your email address before signing in. Check your inbox or request another verification email.'
+  }
   if (error?.status === 422) return 'Check the address or passphrase and try again.'
+  if (error?.status === 403) return 'The security check could not be verified. Refresh the page and try again.'
   return 'The request could not be completed. Check the local services and try again.'
 }
 
 export function ForgotPasswordPage() {
+  const location = useLocation()
+  const submitting = useRef(false)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [complete, setComplete] = useState(false)
 
   async function submit(event) {
     event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
     const form = event.currentTarget
-    const email = new FormData(form).get('email')
-    form.reset()
+    const email = String(new FormData(form).get('email') ?? '').trim()
     setBusy(true); setFeedback(''); setComplete(false)
     try {
       await requestPasswordReset(email)
+      form.reset()
       setComplete(true)
     } catch (error) {
       setFeedback(submitMessage(error))
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
 
-  return <ActionLayout title="Reset your password" description="Enter the account email. The response is the same whether or not an account exists.">
-    {complete && <p role="status">If an active account exists, a reset request was accepted. Email delivery is not confirmed.</p>}
+  return <ActionLayout title="Reset your password" description="Enter the account email. Firebase handles the reset on its hosted page; the response is the same whether or not an account exists.">
+    {complete && <p role="status">If an active account exists, Firebase will send a password-reset email. Inbox delivery is not confirmed.</p>}
     {feedback && <ErrorState>{feedback}</ErrorState>}
-    <form className="account-form" onSubmit={submit}>
-      <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-      <button className="retry-button" disabled={busy}>{busy ? 'Please wait…' : 'Request password reset'}</button>
+    {busy && <p role="status" aria-live="polite">Submitting password reset request…</p>}
+    <form className="account-form" onSubmit={submit} aria-busy={busy}>
+      <label>Email address<input name="email" type="email" autoComplete="email" defaultValue={location.state?.email ?? ''} required maxLength={254} /></label>
+      <button type="submit" className="retry-button" disabled={busy}>{busy ? 'Please wait…' : 'Request password reset'}</button>
     </form>
   </ActionLayout>
 }
@@ -75,11 +81,13 @@ export function ResendVerificationPage() {
   async function submit(event) {
     event.preventDefault()
     const form = event.currentTarget
-    const email = new FormData(form).get('email')
+    const formData = new FormData(form)
+    const email = String(formData.get('email') ?? '').trim()
+    const password = String(formData.get('password') ?? '')
     form.reset()
     setBusy(true); setFeedback(''); setComplete(false)
     try {
-      await resendEmailVerification(email)
+      await resendEmailVerification(email, password)
       setComplete(true)
     } catch (error) {
       setFeedback(submitMessage(error))
@@ -88,90 +96,27 @@ export function ResendVerificationPage() {
     }
   }
 
-  return <ActionLayout title="Resend verification email" description="If the address belongs to an unverified account, a new link may be sent.">
-    {complete && <p role="status">If the account is unverified, the request was accepted. Email delivery is not confirmed.</p>}
+  return <ActionLayout title="Resend verification email" description="Enter your account password. Firebase will send a new verification link if the address is still unverified.">
+    {complete && <p role="status">If the account is unverified, Firebase accepted the verification email request. Inbox delivery is not confirmed.</p>}
     {feedback && <ErrorState>{feedback}</ErrorState>}
-    <form className="account-form" onSubmit={submit}>
-      <label>Email address<input name="email" type="email" autoComplete="email" defaultValue={location.state?.email ?? ''} required maxLength={254} /></label>
+    <form className="account-form" onSubmit={submit} aria-busy={busy}>
+      <label>Email address<input name="email" type="email" autoComplete="username" defaultValue={location.state?.email ?? ''} required maxLength={254} /></label>
+      <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} /></label>
       <button className="retry-button" disabled={busy}>{busy ? 'Please wait…' : 'Resend verification'}</button>
     </form>
   </ActionLayout>
 }
 
 export function VerifyEmailPage() {
-  const location = useLocation()
-  const { profile, restore } = useOutletContext()
-  const started = useRef(false)
-  const [feedback, setFeedback] = useState('Verifying your email…')
-  const [error, setError] = useState('')
-  const token = new URLSearchParams(location.hash.slice(1)).get('token')
-
-  useEffect(() => {
-    if (!token || started.current) return
-    started.current = true
-    window.history.replaceState(window.history.state, '', location.pathname)
-    verifyEmail(token).then(async (result) => {
-      setFeedback(result.welcomeEmail === 'accepted'
-        ? 'Email verified. The welcome email was accepted by the provider; inbox delivery is not confirmed.'
-        : 'Email verified. The welcome email is not configured or could not be accepted.')
-      if (profile) await restore()
-    }).catch((failure) => {
-      setError(failure?.status === 404
-        ? 'This verification link is invalid, expired, or already used.'
-        : submitMessage(failure))
-    })
-  }, [token, location.pathname, profile, restore])
-
-  return <ActionLayout title="Verify your email" description="Verification links are single-use and expire after 24 hours.">
-    {error ? <ErrorState>{error}</ErrorState> : <p role="status">{token ? feedback : 'No verification token was found in this link.'}</p>}
+  return <ActionLayout title="Verify your email" description="Firebase opens its hosted verification page from the email link. After it confirms the address, return here and sign in.">
+    <p role="status">Use the latest Firebase verification email. Links can expire or be used only once.</p>
     <p><Link to="/resend-verification">Request a new verification email</Link></p>
   </ActionLayout>
 }
 
 export function ResetPasswordPage() {
-  const location = useLocation()
-  const account = useOutletContext()
-  const token = new URLSearchParams(location.hash.slice(1)).get('token')
-  const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState('')
-  const [error, setError] = useState('')
-
-  async function submit(event) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const data = new FormData(form)
-    const newPassword = data.get('newPassword')
-    if (newPassword !== data.get('confirmPassword')) {
-      setError('The passphrases do not match.')
-      return
-    }
-    form.reset()
-    setBusy(true); setError(''); setFeedback('')
-    try {
-      const result = await resetPassword(token, newPassword)
-      setFeedback(result.notificationStatus === 'accepted'
-        ? 'Password reset complete. The security email was accepted by the provider; inbox delivery is not confirmed.'
-        : 'Password reset complete. The security email is not configured or could not be accepted.')
-      if (account.profile) await account.restore()
-      window.history.replaceState(window.history.state, '', location.pathname)
-    } catch (failure) {
-      setError(failure?.status === 404
-        ? 'This reset link is invalid, expired, or already used.'
-        : submitMessage(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <ActionLayout title="Choose a new password" description="Use a passphrase of at least 15 characters. Completing a reset signs out all active sessions.">
-    {error && <ErrorState>{error}</ErrorState>}
-    {feedback && <p role="status">{feedback}</p>}
-    {!feedback && (token
-      ? <form className="account-form" onSubmit={submit}>
-        <label>New passphrase<input type="password" name="newPassword" autoComplete="new-password" required minLength={15} maxLength={128} /></label>
-        <label>Confirm passphrase<input type="password" name="confirmPassword" autoComplete="new-password" required minLength={15} maxLength={128} /></label>
-        <button className="retry-button" disabled={busy}>{busy ? 'Updating…' : 'Reset password'}</button>
-      </form>
-      : <p role="alert">No reset token was found in this link. Request a new reset email.</p>)}
+  return <ActionLayout title="Reset your password" description="Firebase opens its hosted reset page from the email link. Choose the new password there, then return here and sign in.">
+    <p role="status">Use the latest Firebase password-reset email. Links can expire or be used only once.</p>
+    <p><Link to="/forgot-password">Request a new reset email</Link></p>
   </ActionLayout>
 }

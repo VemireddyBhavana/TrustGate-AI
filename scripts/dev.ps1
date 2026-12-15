@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Setup', 'Backend', 'Frontend', 'DatabaseStart', 'DatabaseStop', 'TestBackend', 'TestDatabase', 'TestFrontend', 'Lint', 'Build', 'Check')]
+    [ValidateSet('Setup', 'Backend', 'Frontend', 'VideoWorker', 'DatabaseStart', 'DatabaseStop', 'TestBackend', 'TestDatabase', 'TestFrontend', 'Lint', 'Build', 'Check')]
     [string] $Action,
     [string] $MongodPath
 )
@@ -43,6 +43,12 @@ function Invoke-Backend([string[]] $Arguments) {
     try { Invoke-Tool $backendPython $Arguments } finally { Pop-Location }
 }
 
+function Invoke-BackendTests([string[]] $Arguments) {
+    $previousAuthProvider = $env:AUTH_PROVIDER
+    $env:AUTH_PROVIDER = 'local'
+    try { Invoke-Backend $Arguments } finally { $env:AUTH_PROVIDER = $previousAuthProvider }
+}
+
 function Invoke-Npm([string[]] $Arguments) {
     Use-Node24
     Push-Location -LiteralPath $frontendDir
@@ -72,6 +78,7 @@ switch ($Action) {
         Invoke-Backend @('-m', 'app')
     }
     'Frontend' { Invoke-Npm @('run', 'dev') }
+    'VideoWorker' { Invoke-Backend @('-m', 'app.analysis.video.worker') }
     { $_ -in 'DatabaseStart', 'DatabaseStop' } {
         Require-Venv
         $verb = @{ DatabaseStart = 'start'; DatabaseStop = 'stop' }[$Action]
@@ -79,12 +86,17 @@ switch ($Action) {
         if ($MongodPath) { $mongoArgs += @('--mongod', $MongodPath) }
         Invoke-Tool $backendPython $mongoArgs
     }
-    'TestBackend' { Invoke-Backend @('-m', 'pytest', '-m', 'not mongodb') }
+    'TestBackend' { Invoke-BackendTests @('-m', 'pytest', '-m', 'not mongodb') }
     'TestDatabase' {
         $previousOptIn = $env:TRUSTGATE_RUN_MONGODB_INTEGRATION
+        $previousAuthProvider = $env:AUTH_PROVIDER
         $env:TRUSTGATE_RUN_MONGODB_INTEGRATION = '1'
+        $env:AUTH_PROVIDER = 'local'
         try { Invoke-Backend @('-m', 'pytest', '-m', 'mongodb') }
-        finally { $env:TRUSTGATE_RUN_MONGODB_INTEGRATION = $previousOptIn }
+        finally {
+            $env:TRUSTGATE_RUN_MONGODB_INTEGRATION = $previousOptIn
+            $env:AUTH_PROVIDER = $previousAuthProvider
+        }
     }
     'TestFrontend' { Invoke-Npm @('test') }
     'Lint' {

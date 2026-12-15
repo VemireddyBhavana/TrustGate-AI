@@ -17,7 +17,9 @@ from app.analysis.financial import (
 from app.core.errors import ApiError
 from app.db.financial import FinancialStore, financial_now
 from app.db.messages import RETENTION_DAYS
+from app.db.risk import RiskStore, payment_binding
 from app.services.beneficiaries import BeneficiaryService, owner_page, unavailable
+from app.services.risk import bound_payment
 
 
 def stale(rid):
@@ -135,6 +137,7 @@ class FinancialService:
         self.auth = messages.auth
         self.settings = self.auth.settings
         self.beneficiaries = BeneficiaryService(self.store, self.auth.tokens)
+        self.risk = RiskStore(self.store.auth)
 
     async def throttle(self, owner, rid, *, write=False):
         maximum = self.settings.finance_write_limit if write else self.settings.finance_read_limit
@@ -268,6 +271,26 @@ class FinancialService:
             owner.owned({"request_key_digest": key}), session=tx
         )
 
+    async def combined_disposition(self, owner, incident, analysis, now, tx):
+        assessment = await self.risk.for_payment(owner, analysis["_id"], now, tx)
+        if assessment is None or assessment["disposition"] == "restricted":
+            return assessment["disposition"] if assessment else None
+        expected = payment_binding(owner.user["_id"], bound_payment(incident, analysis))
+        if (
+            not hmac.compare_digest(expected, assessment["binding_digest"])
+            or assessment["expires_at"] <= now
+        ):
+            return "paused"
+        for reference in assessment["result"]["sources"]:
+            if reference["kind"] == "financial":
+                continue
+            source = await self.source(owner, ObjectId(reference["incidentId"]), tx)
+            if source is None or (
+                str(source[1]["_id"]), source[1]["result_version"]
+            ) != (reference["analysisId"], reference["version"]):
+                return "paused"
+        return assessment["disposition"]
+
     async def retry(self, owner, prior, fingerprint, rid, tx=None):
         if not hmac.compare_digest(prior["request_fingerprint"], fingerprint):
             raise ApiError(
@@ -331,6 +354,15 @@ class FinancialService:
                 or source[1]["result_version"] != result["sourceAnalysisVersion"]
             ):
                 raise stale(rid)
+            combined = await self.combined_disposition(owner, incident, analysis, now, tx)
+            if combined == "restricted":
+                await self.audit_restriction(owner, iid, rid, tx)
+                await self.store.auth.audit(
+                    "risk_simulation_denied", rid, owner=oid, target=iid,
+                    target_type="incident", outcome="failure",
+                    reason="credential_disclosure", tx=tx,
+                )
+                return None
             history = await self.store.evidence(
                 owner, recipient, payment["amountMinor"], now, self.settings, tx
             )
@@ -373,6 +405,7 @@ class FinancialService:
             }
             reviewable = (
                 result["provisionalStatus"] == current["provisionalStatus"] == "ready_for_review"
+                and combined != "paused"
             )
             row = owner.owned(
                 {

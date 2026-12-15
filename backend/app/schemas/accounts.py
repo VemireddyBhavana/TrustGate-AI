@@ -46,6 +46,25 @@ class LoginInput(PasswordInput):
         return validate_email(value.strip(), check_deliverability=False).normalized
 
 
+class FirebaseIdentityInput(StrictInput):
+    idToken: SecretStr = Field(min_length=100, max_length=8192)
+
+
+class FirebaseMigrationInput(FirebaseIdentityInput):
+    existingPassword: SecretStr = Field(min_length=1, max_length=128)
+
+    @field_validator("existingPassword")
+    @classmethod
+    def existing_password_size(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value().encode("utf-8")) > 512:
+            raise ValueError("Password exceeds the byte limit.")
+        return value
+
+
+class ResetCompletionInput(StrictInput):
+    state: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
 def display_name(value: str) -> str:
     clean = value.strip()
     if not clean or not clean.isprintable():
@@ -83,15 +102,21 @@ class EmailInput(StrictInput):
         return validate_email(value.strip(), check_deliverability=False).normalized
 
 
-class TokenInput(StrictInput):
-    token: SecretStr = Field(min_length=43, max_length=43)
+class ResendVerificationInput(EmailInput):
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=128)
 
-    @field_validator("token")
-    @classmethod
-    def validate_token(cls, value: SecretStr) -> SecretStr:
-        if not TOKEN_PATTERN.fullmatch(value.get_secret_value()):
+
+class TokenInput(StrictInput):
+    token: SecretStr | None = Field(default=None, min_length=43, max_length=43)
+    oobCode: SecretStr | None = Field(default=None, min_length=1, max_length=2048)
+
+    @model_validator(mode="after")
+    def one_action_code(self):
+        if (self.token is None) == (self.oobCode is None):
+            raise ValueError("Supply exactly one email action code.")
+        if self.token is not None and not TOKEN_PATTERN.fullmatch(self.token.get_secret_value()):
             raise ValueError("Invalid token format.")
-        return value
+        return self
 
 
 def new_passphrase(value: SecretStr) -> SecretStr:
@@ -118,6 +143,7 @@ class PasswordResetInput(TokenInput):
 
 class PasswordChangeInput(StrictInput):
     newPassword: SecretStr = Field(min_length=15, max_length=128)
+    currentPassword: SecretStr | None = Field(default=None, min_length=1, max_length=128)
 
     @field_validator("newPassword")
     @classmethod

@@ -1,11 +1,17 @@
 """Generate workspace-scoped development authentication keys once."""
 
+import os
 from pathlib import Path
 from secrets import token_urlsafe
 
 from local_mongo import private_directory
 
-folder = Path(__file__).resolve().parent.parent / ".local" / "auth"
+folder = Path(
+    os.environ.get(
+        "TRUSTGATE_AUTH_DIR",
+        str(Path(__file__).resolve().parent.parent / ".local" / "auth"),
+    )
+)
 private_directory(folder)
 target = folder / "runtime.env"
 if not target.exists():

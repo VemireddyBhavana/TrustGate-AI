@@ -3,12 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import uuid4
 
-from app.analysis.video.media import MediaToolError, ffmpeg_path, run_media_command
+from app.analysis.video.media import SAFE_PROTOCOLS, MediaToolError, ffmpeg_path, run_media_command
 from app.analysis.video.validation import audio_streams
 from app.core.config import Settings
 
 
-def extract_audio(source: Path, probe: dict, settings: Settings) -> dict:
+def extract_audio(
+    source: Path, probe: dict, settings: Settings, *, deadline: float | None = None
+) -> dict:
     if not audio_streams(probe):
         return {"status": "no_audio_track", "available": False, "path": None, "details": None}
     tool = ffmpeg_path(settings)
@@ -19,8 +21,7 @@ def extract_audio(source: Path, probe: dict, settings: Settings) -> dict:
             "path": None,
             "details": {"reason": "media_tools_unavailable"},
         }
-    settings.video_temp_dir.mkdir(parents=True, exist_ok=True)
-    output = settings.video_temp_dir / f"{uuid4().hex}.wav"
+    output = source.parent / f".audio-{uuid4().hex}.wav"
     try:
         completed = run_media_command(
             tool,
@@ -30,7 +31,7 @@ def extract_audio(source: Path, probe: dict, settings: Settings) -> dict:
                 "-loglevel",
                 "error",
                 "-protocol_whitelist",
-                "file,crypto,data",
+                SAFE_PROTOCOLS,
                 "-i",
                 str(source),
                 "-vn",
@@ -46,6 +47,7 @@ def extract_audio(source: Path, probe: dict, settings: Settings) -> dict:
                 str(output),
             ],
             min(settings.video_process_timeout_seconds, 60),
+            deadline=deadline,
         )
         if completed.returncode != 0 or not output.is_file():
             return {

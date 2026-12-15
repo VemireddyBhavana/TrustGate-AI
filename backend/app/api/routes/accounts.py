@@ -1,14 +1,19 @@
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.api.dependencies import Owner, RecentOwner, Service, WritableOwner, client_ip, correlation
+from app.core.errors import ApiError
 from app.schemas.accounts import (
     EmailInput,
+    FirebaseIdentityInput,
+    FirebaseMigrationInput,
     LoginInput,
     PasswordChangeInput,
     PasswordInput,
     PasswordResetInput,
     ProfileUpdate,
     RegistrationInput,
+    ResendVerificationInput,
+    ResetCompletionInput,
     TokenInput,
 )
 from app.security.tokens import (
@@ -46,6 +51,7 @@ def profile(user: dict) -> dict:
         "displayName": user["display_name"],
         "locale": user["locale"],
         "emailVerified": user["email_verified"],
+        "authenticationMethods": user.get("firebase_providers", ["password"]),
         "securityAlertsEnabled": user.get("security_alerts_enabled", False),
         "createdAt": user["created_at"].isoformat().replace("+00:00", "Z"),
     }
@@ -78,6 +84,14 @@ async def csrf(request: Request, response: Response, service: Service):
     return {"csrfToken": token}
 
 
+@router.get("/auth/firebase-config")
+async def firebase_config(response: Response, service: Service):
+    if service.firebase is None:
+        raise ApiError(503, "authentication_provider_unavailable", "Authentication is unavailable.")
+    response.headers["Cache-Control"] = "no-store"
+    return service.firebase.browser_config()
+
+
 @router.post("/auth/register", status_code=201)
 async def register(data: RegistrationInput, request: Request, service: Service):
     service.require_preauth(
@@ -100,13 +114,13 @@ async def verify_email(
         correlation(request),
     )
     return await service.verify_email(
-        data.token.get_secret_value(), client_ip(request), correlation(request)
+        (data.oobCode or data.token).get_secret_value(), client_ip(request), correlation(request)
     )
 
 
 @router.post("/auth/email/resend")
 async def resend_email(
-    data: EmailInput,
+    data: ResendVerificationInput,
     request: Request,
     background_tasks: BackgroundTasks,
     service: Service,
@@ -118,9 +132,12 @@ async def resend_email(
         correlation(request),
     )
     message = await service.request_email_verification(
-        data.email, client_ip(request), correlation(request)
+        data.email,
+        client_ip(request),
+        correlation(request),
+        data.password.get_secret_value() if data.password else None,
     )
-    if message is not None:
+    if message is not None and service.firebase is None:
         background_tasks.add_task(
             service.deliver_email_verification, message, correlation(request)
         )
@@ -143,7 +160,7 @@ async def forgot_password(
     message = await service.request_password_reset(
         data.email, client_ip(request), correlation(request)
     )
-    if message is not None:
+    if message is not None and service.firebase is None:
         background_tasks.add_task(
             service.deliver_password_reset, message, correlation(request)
         )
@@ -164,9 +181,26 @@ async def reset_password(
         correlation(request),
     )
     result = await service.reset_password(
-        data.token.get_secret_value(),
+        (data.oobCode or data.token).get_secret_value(),
         data.newPassword.get_secret_value(),
         correlation(request),
+    )
+    clear_session(response)
+    return result
+
+
+@router.post("/auth/password/reset/complete")
+async def complete_password_reset(
+    data: ResetCompletionInput, request: Request, response: Response, service: Service
+):
+    service.require_preauth(
+        request.headers.get("origin"),
+        request.cookies.get(PREAUTH_COOKIE),
+        request.headers.get("x-csrf-token"),
+        correlation(request),
+    )
+    result = await service.complete_firebase_password_reset(
+        data.state, client_ip(request), correlation(request)
     )
     clear_session(response)
     return result
@@ -181,6 +215,41 @@ async def login(data: LoginInput, request: Request, response: Response, service:
         correlation(request),
     )
     issued = await service.login(data, client_ip(request), correlation(request))
+    return browser_session(service, issued, response)
+
+
+@router.post("/auth/google")
+async def login_google(
+    data: FirebaseIdentityInput, request: Request, response: Response, service: Service
+):
+    service.require_preauth(
+        request.headers.get("origin"),
+        request.cookies.get(PREAUTH_COOKIE),
+        request.headers.get("x-csrf-token"),
+        correlation(request),
+    )
+    issued = await service.login_google(
+        data.idToken.get_secret_value(), client_ip(request), correlation(request)
+    )
+    return browser_session(service, issued, response)
+
+
+@router.post("/auth/google/migrate")
+async def migrate_google_account(
+    data: FirebaseMigrationInput, request: Request, response: Response, service: Service
+):
+    service.require_preauth(
+        request.headers.get("origin"),
+        request.cookies.get(PREAUTH_COOKIE),
+        request.headers.get("x-csrf-token"),
+        correlation(request),
+    )
+    issued = await service.migrate_google_account(
+        data.idToken.get_secret_value(),
+        data.existingPassword.get_secret_value(),
+        client_ip(request),
+        correlation(request),
+    )
     return browser_session(service, issued, response)
 
 
@@ -222,6 +291,19 @@ async def reauthenticate(
     return {"recentUntil": until.isoformat().replace("+00:00", "Z")}
 
 
+@router.post("/auth/reauthenticate/google")
+async def reauthenticate_google(
+    data: FirebaseIdentityInput, request: Request, service: Service, identity: WritableOwner
+):
+    until = await service.reauthenticate_google(
+        identity,
+        data.idToken.get_secret_value(),
+        client_ip(request),
+        correlation(request),
+    )
+    return {"recentUntil": until.isoformat().replace("+00:00", "Z")}
+
+
 @router.post("/auth/password/change")
 async def change_password(
     data: PasswordChangeInput,
@@ -231,7 +313,11 @@ async def change_password(
     identity: RecentOwner,
 ):
     result = await service.change_password(
-        identity, data.newPassword.get_secret_value(), client_ip(request), correlation(request)
+        identity,
+        data.newPassword.get_secret_value(),
+        client_ip(request),
+        correlation(request),
+        data.currentPassword.get_secret_value() if data.currentPassword else None,
     )
     clear_session(response)
     return result

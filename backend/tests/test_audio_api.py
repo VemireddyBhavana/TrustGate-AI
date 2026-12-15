@@ -1,22 +1,19 @@
 import os
 import shutil
 from secrets import token_urlsafe
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import numpy as np
 import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
+from mongo_support import assert_mongo_test_target, cleanup_mongo_test_collections
 from pymongo.errors import OperationFailure
 from test_accounts_mongo import ROOT, setup_account, write
 from test_audio_analysis import wav_bytes
 from test_financial_mongo import assess, record
 
 from app.core.config import BACKEND_DIR, Settings
-from app.db.auth import VALIDATORS
-from app.db.financial import FINANCIAL_VALIDATORS
-from app.db.messages import MESSAGE_VALIDATORS
 from app.main import create_app
 
 pytestmark = pytest.mark.mongodb
@@ -32,7 +29,6 @@ def audio_app(tmp_path):
     pytest.importorskip("python_multipart")
     config = Settings(
         app_env="test",
-        enable_live_email=False,
         enable_gemini=False,
         auth_enabled=True,
         auth_jwt_secret=token_urlsafe(48),
@@ -41,9 +37,7 @@ def audio_app(tmp_path):
         audio_scratch_path=tmp_path / "media",
         audio_scan_limit=20,
     )
-    assert config.mongodb_uri is not None and config.mongodb_database == "trustgate_ai_dev"
-    uri = urlsplit(config.mongodb_uri.get_secret_value())
-    assert uri.hostname in {"127.0.0.1", "localhost"} and uri.port == 27028
+    assert_mongo_test_target(config)
     prefix = f"_phase6_{uuid4().hex}_"
     with TestClient(
         create_app(config, auth_collection_prefix=prefix), base_url="https://testserver"
@@ -54,8 +48,7 @@ def audio_app(tmp_path):
         finally:
 
             async def cleanup():
-                for name in (*FINANCIAL_VALIDATORS, *MESSAGE_VALIDATORS, *VALIDATORS):
-                    await store.auth.database.drop_collection(f"{prefix}{name}")
+                await cleanup_mongo_test_collections(store.auth.database, prefix)
 
             client.portal.call(cleanup)
 
