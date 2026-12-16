@@ -84,3 +84,16 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\dev.ps1 Buil
 - The local prototype has not passed live mailbox, Google-account, full browser, deployment, or production security review. It is not production-ready.
 
 Read the [user guide](docs/USER_GUIDE.md), [scam detection guide](docs/SCAM_DETECTION_GUIDE.md), [audio guide](docs/AUDIO_ANALYSIS_GUIDE.md), [financial risk guide](docs/FINANCIAL_RISK_GUIDE.md), and [security reports](docs/COMPLETE_PRODUCT_AUDIT.md). The current phase status and remaining manual steps are in [project progress](docs/PROGRESS.md).
+
+
+## Clone and project structure
+
+```powershell
+git clone https://github.com/VemireddyBhavana/TrustGate-AI.git
+cd TrustGate-AI
+```
+
+- `frontend/src/pages/` — React pages (`PublicPages.jsx`, `AccountPages.jsx`, `DashboardPage.jsx`, `MessagePages.jsx`, `AudioScanner.jsx`, `VideoScanner.jsx`, `FinancialPages.jsx`, `RiskWorkspace.jsx`, `VerificationPages.jsx`, `ReportPage.jsx`).
+- `backend/app/api/routes/` — FastAPI route handlers (`accounts.py`, `messages.py`, `audio.py`, `video.py`, `financial.py`, `risk.py`, `verification.py`, `dashboard.py`, `system.py`).
+- `backend/app/services/` — Core business logic, Firebase/auth verification, and risk engine services.
+- `docs/` — Architecture, API design, database schema, security requirements, threat model, and Phase 1–12 reports.
