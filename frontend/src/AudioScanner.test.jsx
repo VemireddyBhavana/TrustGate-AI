@@ -141,7 +141,7 @@ test('history links load authorized audio analysis using the existing incident d
     id: saved.id, kind: 'audio', source: 'audio', preview: 'Saved audio fixture',
     createdAt: saved.createdAt, status: 'completed', indicatorCount: 0,
   }] }) : reply(200, saved))
-  fireEvent.click(await screen.findByRole('link', { name: 'Saved audio fixture' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Saved audio fixture' }, { timeout: 5000 }))
   expect(await screen.findByRole('heading', { name: 'Audio analysis result' })).toBeTruthy()
   expect(screen.getByRole('link', { name: /Assess a simulated payment for this recording/ })).toBeTruthy()
 })

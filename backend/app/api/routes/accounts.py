@@ -246,7 +246,7 @@ async def migrate_google_account(
     )
     issued = await service.migrate_google_account(
         data.idToken.get_secret_value(),
-        data.existingPassword.get_secret_value(),
+        data.existingPassword.get_secret_value() if data.existingPassword else None,
         client_ip(request),
         correlation(request),
     )

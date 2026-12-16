@@ -343,6 +343,7 @@ async def migrate_project_validators(database) -> None:
             LEGACY_USER_VALIDATOR,
             PHASE4_AUDIT_VALIDATOR,
             PHASE8_AUDIT_VALIDATOR,
+            PRE_RECOVERY_AUTH_TOKEN_VALIDATOR,
             VALIDATORS,
         )
         from app.db.messages import (
@@ -362,7 +363,7 @@ async def migrate_project_validators(database) -> None:
         ("users", (LEGACY_USER_VALIDATOR,), VALIDATORS["users"]),
         (
             "auth_tokens",
-            (LEGACY_AUTH_TOKEN_VALIDATOR,),
+            (PRE_RECOVERY_AUTH_TOKEN_VALIDATOR, LEGACY_AUTH_TOKEN_VALIDATOR),
             VALIDATORS["auth_tokens"],
         ),
         (

@@ -804,6 +804,111 @@ def test_firebase_legacy_account_migration_requires_password_and_email_verificat
     assert login(client, email).status_code == 200
 
 
+def test_firebase_password_reset_recovers_legacy_google_link(live):
+    client, service, _ = live
+    email = "legacy-reset-google@example.com"
+    local = setup_account(client, email)
+    owner_id = local.json()["profile"]["id"]
+    old_access = client.cookies.get(ACCESS_COOKIE)
+    incident = client.post(
+        f"{ROOT}/analysis/messages",
+        headers=write(client),
+        json={"source": "sms", "text": "Pause and independently verify this payment request."},
+    )
+    assert incident.status_code == 201, incident.text
+    incident_id = incident.json()["id"]
+
+    provider = SyntheticFirebase()
+    provider.google_email = email
+    service.firebase = provider
+
+    missing = client.post(
+        f"{ROOT}/auth/password/forgot",
+        headers=anonymous(client),
+        json={"email": "unregistered-reset@example.com"},
+    )
+    assert missing.status_code == 200
+    assert provider.reset_requests == 0
+
+    forgot = client.post(
+        f"{ROOT}/auth/password/forgot",
+        headers=anonymous(client),
+        json={"email": email},
+    )
+    assert forgot.status_code == 200, forgot.text
+    assert provider.reset_requests == 1
+    completion = client.portal.call(
+        service.store.tokens.find_one,
+        {
+            "owner_id": ObjectId(owner_id),
+            "purpose": "password_reset_completion",
+            "status": "pending",
+        },
+    )
+    assert completion is not None
+
+    completed = client.post(
+        f"{ROOT}/auth/password/reset/complete",
+        headers=anonymous(client),
+        json={"state": provider.reset_state},
+    )
+    assert completed.status_code == 200, completed.text
+    assert client.get(
+        f"{ROOT}/users/me", headers={"Cookie": f"{ACCESS_COOKIE}={old_access}"}
+    ).status_code == 401
+
+    owner = client.portal.call(service.store.users.find_one, {"_id": ObjectId(owner_id)})
+    grant = client.portal.call(
+        service.store.tokens.find_one,
+        {
+            "owner_id": ObjectId(owner_id),
+            "auth_version": owner["auth_version"],
+            "purpose": "firebase_legacy_recovery",
+            "status": "pending",
+        },
+    )
+    assert grant is not None
+    assert owner.get("auth_provider", "local") == "local"
+    assert "password_hash" in owner
+
+    provider.google_email = "different-google-identity@example.com"
+    wrong_identity = client.post(
+        f"{ROOT}/auth/google/migrate",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert wrong_identity.status_code == 401
+    assert client.portal.call(
+        service.store.tokens.find_one, {"_id": grant["_id"], "status": "pending"}
+    ) is not None
+
+    provider.google_email = email
+    linked = client.post(
+        f"{ROOT}/auth/google/migrate",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["profile"]["id"] == owner_id
+    migrated = client.portal.call(service.store.users.find_one, {"_id": ObjectId(owner_id)})
+    assert migrated["auth_provider"] == "firebase"
+    assert migrated["firebase_uid"] == provider.google_uid
+    assert "password_hash" not in migrated
+    assert client.portal.call(
+        service.store.tokens.find_one, {"_id": grant["_id"], "status": "consumed"}
+    ) is not None
+    history = client.get(f"{ROOT}/incidents")
+    assert history.status_code == 200, history.text
+    assert incident_id in {row["id"] for row in history.json()["items"]}
+
+    replay = client.post(
+        f"{ROOT}/auth/password/reset/complete",
+        headers=anonymous(client),
+        json={"state": provider.reset_state},
+    )
+    assert replay.status_code == 404
+
+
 def test_firebase_google_sign_in_creates_one_uid_mapped_profile(live):
     client, service, _ = live
     provider = SyntheticFirebase()
@@ -857,6 +962,13 @@ def test_google_link_requires_existing_password_and_revokes_legacy_session(live)
     provider = SyntheticFirebase()
     provider.google_email = "google-migration@example.com"
     service.firebase = provider
+
+    missing_password = client.post(
+        f"{ROOT}/auth/google/migrate",
+        headers=anonymous(client),
+        json={"idToken": GOOGLE_TEST_TOKEN},
+    )
+    assert missing_password.status_code == 401
 
     wrong = client.post(
         f"{ROOT}/auth/google/migrate",

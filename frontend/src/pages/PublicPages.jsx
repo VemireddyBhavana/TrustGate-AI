@@ -46,7 +46,7 @@ function PublicFooter() {
   return <footer className="public-footer"><div className="public-width footer-inner">
     <div><Brand /><p>Built for safer decisions about suspicious requests.</p></div>
     <nav aria-label="Footer navigation">
-      {[...publicLinks, ['Privacy', '/privacy'], ['Help', '/help'], ['Sign in', '/login']].map(([label, target]) => <Link key={label} to={target}>{label}</Link>)}
+      {[...publicLinks, ['Privacy', '/privacy'], ['Terms and limitations', '/terms'], ['Help', '/help'], ['Sign in', '/login']].map(([label, target]) => <Link key={label} to={target}>{label}</Link>)}
     </nav>
   </div></footer>
 }
@@ -73,7 +73,7 @@ export function LandingPage() {
         <LazyMotion features={domAnimation}>
           <m.div className="hero-copy" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .45 }}>
             <p className="hero-kicker"><span><ShieldCheck size={15} aria-hidden="true" /></span> AI-assisted fraud prevention</p>
-            <h1 id="hero-title">Stop Fraud Before <em>Money Is Transferred.</em></h1>
+            <h1 id="hero-title">Pause and verify <em>before you act.</em></h1>
             <p className="hero-description">Recognize suspicious messages, analyze suspicious voices and review risky financial requests before taking action.</p>
             <div className="hero-actions">
               <ActionLink to="/register" arrow>Get started</ActionLink>
@@ -165,6 +165,17 @@ const info = {
       ['Verify the person', 'If someone pressures you to act immediately, reach the person or organization through a previously known contact number. Keep OTPs, PINs and passwords private.'],
       ['Read evidence and limitations', 'A supported rule can identify suspicious wording. Transcription can mishear words and amounts, and audio measurements cannot establish who spoke.'],
       ['Review simulator requests', 'Check the saved findings and confirm the INR amount and recipient. Requests may remain paused or be restricted. Cancellation requires recent password confirmation.'],
+    ],
+  },
+  terms: {
+    title: 'Terms and limitations', icon: ShieldCheck,
+    description: 'TrustGate AI is a local educational prototype for reviewing suspicious requests.',
+    sections: [
+      ['Use for learning and authorized testing', 'Submit only synthetic material or content you have permission to analyze. Do not use the prototype as a substitute for contacting a bank, government agency, or other organization directly.'],
+      ['Payments stay simulated', 'The application does not connect to bank, UPI, card, or payment rails. It cannot authorize, reject, or stop a real transfer. Names, balances, beneficiaries, and payment records in the simulator are entered for demonstration and are not verified financial data.'],
+      ['Analysis is limited evidence', 'Rules, models, transcription, and optional explanations can be incomplete, inaccurate, unavailable, or unsupported for a language or file. A low-risk result does not establish that a request is safe. The analysis does not identify a person or prove that audio or video is genuine.'],
+      ['Demo contact workflow', 'Trusted-contact approval is available only through the visibly synthetic local demo inbox. No external contact email or SMS is sent. The demo response does not independently prove a real person’s identity.'],
+      ['Availability and privacy', 'This local prototype may be unavailable or change during development. See the Privacy page for the account, content, and retention behavior implemented in this workspace. Do not publish private reports or media.'],
     ],
   },
 }

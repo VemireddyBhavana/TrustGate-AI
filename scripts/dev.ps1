@@ -10,6 +10,10 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $backendDir = Join-Path $projectRoot 'backend'
 $frontendDir = Join-Path $projectRoot 'frontend'
 $backendPython = Join-Path $backendDir '.venv\Scripts\python.exe'
+$defaultAuthDirectory = Join-Path $projectRoot '.local\auth-current'
+if ([string]::IsNullOrWhiteSpace($env:TRUSTGATE_AUTH_DIR)) {
+    $env:TRUSTGATE_AUTH_DIR = $defaultAuthDirectory
+}
 $portableRuntime = Join-Path $projectRoot '.local\runtime'
 $env:UV_CACHE_DIR = Join-Path $projectRoot '.local\uv-cache'
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $projectRoot '.local\python'

@@ -14,6 +14,8 @@ from app.db.auth import (
     LEGACY_AUTH_TOKEN_VALIDATOR,
     LEGACY_USER_VALIDATOR,
     OLDER_USER_VALIDATOR,
+    PRE_RECOVERY_AUTH_TOKEN_VALIDATOR,
+    VALIDATORS,
 )
 from app.schemas.accounts import TokenInput
 from app.services import firebase_auth
@@ -67,6 +69,18 @@ def test_user_validator_migration_accepts_known_local_schemas_only():
         "email_verification",
         "password_reset",
     ]
+    previous_firebase_tokens = PRE_RECOVERY_AUTH_TOKEN_VALIDATOR["$jsonSchema"]
+    assert previous_firebase_tokens["properties"]["purpose"]["enum"] == [
+        "email_verification",
+        "password_reset",
+        "password_reset_completion",
+    ]
+    assert (
+        "firebase_legacy_recovery"
+        not in previous_firebase_tokens["properties"]["purpose"]["enum"]
+    )
+    current_tokens = VALIDATORS["auth_tokens"]["$jsonSchema"]["properties"]["purpose"]["enum"]
+    assert "firebase_legacy_recovery" in current_tokens
 
 
 def test_email_action_code_schema_accepts_exactly_one_code():

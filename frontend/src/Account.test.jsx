@@ -50,9 +50,11 @@ test('registration renders useful fields and posts through the CSRF endpoint', a
   })
   vi.stubGlobal('fetch', fetcher)
   appAt('/register')
-  expect(screen.getByRole('heading', { name: 'Create a demo account' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Create an account' })).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Synthetic' } })
   fillPasswordForm()
+  fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'synthetic passphrase' } })
+  fireEvent.click(screen.getByRole('checkbox'))
   fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
   expect(screen.getByLabelText('Password', { exact: true }).type).toBe('text')
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
@@ -150,6 +152,22 @@ test('Firebase reset continuation submits its one-time session revocation receip
   expect(window.location.search).toBe('')
 })
 
+test('invalid Firebase reset receipt prompts for a fresh email without a futile retry', async () => {
+  const state = 'B'.repeat(43)
+  const fetcher = vi.fn(async (url) => {
+    if (url.endsWith('/csrf')) return response(200, { csrfToken: 'test-challenge' })
+    if (url.endsWith('/users/me')) return response(401)
+    if (url.endsWith('/firebase-config')) return response(503, {})
+    if (url.endsWith('/password/reset/complete')) return response(404, {})
+    return response(401)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  appAt(`/login?passwordReset=1#state=${state}`)
+  expect(await screen.findByText(/This password-reset link is invalid, expired, or already used/i)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Forgot password?' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Retry session security update' })).toBeNull()
+})
+
 test('successful sign-in shows the profile and logout clears the protected view', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (url.endsWith('/csrf')) return response(200, { csrfToken: 'test-challenge' })
@@ -170,7 +188,7 @@ test('successful sign-in shows the profile and logout clears the protected view'
   expect(screen.getByText('Unverified')).toBeTruthy()
   fireEvent.click(screen.getByText('From the API', { selector: '.header-name' }))
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-  expect(await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 10000 })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Welcome back' }, { timeout: 10000 })).toBeTruthy()
 }, 15000)
 
 test.each([
@@ -190,7 +208,7 @@ test('StrictMode skips protected profile requests when no session cookie exists'
   const fetcher = vi.fn(async () => response(401, { error: { code: 'authentication_required' } }))
   vi.stubGlobal('fetch', fetcher)
   strictAppAt('/login')
-  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeTruthy()
   await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/users/me'))).toHaveLength(0))
 })
 
@@ -227,7 +245,7 @@ test('sign-in ignores repeated form submissions while the request is pending', a
 test('protected route redirects to sign-in when the session is absent', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => response(401)))
   appAt('/profile')
-  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeTruthy()
 })
 
 test('protected route restores the session directly from its API response', async () => {

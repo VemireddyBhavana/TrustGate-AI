@@ -34,9 +34,17 @@ test('renders the product landing page without claiming live service data', () =
   const fetcher = vi.fn()
   vi.stubGlobal('fetch', fetcher)
   showApp()
-  expect(screen.getByRole('heading', { name: 'Stop Fraud Before Money Is Transferred.' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Pause and verify before you act.' })).toBeTruthy()
   expect(screen.getAllByRole('link', { name: 'Get started' })).toHaveLength(3)
   expect(fetcher).not.toHaveBeenCalled()
+})
+
+test('provides public terms that describe simulated payments and analysis limits', () => {
+  vi.stubGlobal('fetch', vi.fn())
+  showApp('/terms')
+  expect(screen.getByRole('heading', { name: 'Terms and limitations' })).toBeTruthy()
+  expect(screen.getByText(/does not connect to bank, UPI, card, or payment rails/i)).toBeTruthy()
+  expect(screen.getByText(/A low-risk result does not establish that a request is safe/i)).toBeTruthy()
 })
 
 test('shows live API and database status returned by their endpoints', async () => {

@@ -51,11 +51,13 @@ class FirebaseIdentityInput(StrictInput):
 
 
 class FirebaseMigrationInput(FirebaseIdentityInput):
-    existingPassword: SecretStr = Field(min_length=1, max_length=128)
+    existingPassword: SecretStr | None = Field(default=None, min_length=1, max_length=128)
 
     @field_validator("existingPassword")
     @classmethod
-    def existing_password_size(cls, value: SecretStr) -> SecretStr:
+    def existing_password_size(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
         if len(value.get_secret_value().encode("utf-8")) > 512:
             raise ValueError("Password exceeds the byte limit.")
         return value

@@ -19,7 +19,12 @@ from app.services.firebase_auth import FirebaseAuthService
 EMAIL_VERIFICATION_LIFETIME = timedelta(hours=24)
 PASSWORD_RESET_LIFETIME = timedelta(minutes=30)
 PASSWORD_RESET_STATE_LIFETIME = timedelta(days=1)
+FIREBASE_LEGACY_RECOVERY_LIFETIME = timedelta(minutes=15)
 AUTH_TOKEN_RETENTION = timedelta(days=2)
+
+
+class _AuthTransitionAborted(Exception):
+    """Abort a transaction when a single-use credential loses a race."""
 
 
 @dataclass(frozen=True)
@@ -403,7 +408,7 @@ class AuthService:
         return await self._create_firebase_session(user, correlation)
 
     async def migrate_google_account(
-        self, id_token: str, existing_password: str, ip: str, correlation: str
+        self, id_token: str, existing_password: str | None, ip: str, correlation: str
     ) -> IssuedSession:
         await self.throttle("login", "ip", ip, self.settings.auth_ip_limit, correlation)
         claims = await self.firebase.verify_google_identity_token(
@@ -494,7 +499,7 @@ class AuthService:
         return await self.store.transaction(migrate)
 
     async def _migrate_firebase_identity(
-        self, email: str, password: str, claims: dict, correlation: str
+        self, email: str, password: str | None, claims: dict, correlation: str
     ) -> dict | None:
         user = await self.store.users.find_one({"email_normalized": email, "status": "active"})
         if (
@@ -506,8 +511,21 @@ class AuthService:
             or claims.get("email_verified") is not True
         ):
             return None
-        valid, _ = await self.passwords.verify(user["password_hash"], password)
+        valid = False
+        if password is not None:
+            valid, _ = await self.passwords.verify(user["password_hash"], password)
+        recovery_grant = None
         if not valid:
+            recovery_grant = await self.store.tokens.find_one(
+                {
+                    "owner_id": user["_id"],
+                    "auth_version": user["auth_version"],
+                    "purpose": "firebase_legacy_recovery",
+                    "status": "pending",
+                    "expires_at": {"$gt": now_utc()},
+                }
+            )
+        if not valid and recovery_grant is None:
             return None
         uid = claims["sub"]
 
@@ -537,6 +555,21 @@ class AuthService:
             )
             if updated is None:
                 return None
+            if recovery_grant is not None:
+                consumed = await self.store.tokens.update_one(
+                    {
+                        "_id": recovery_grant["_id"],
+                        "owner_id": user["_id"],
+                        "auth_version": user["auth_version"],
+                        "purpose": "firebase_legacy_recovery",
+                        "status": "pending",
+                        "expires_at": {"$gt": now},
+                    },
+                    {"$set": {"status": "consumed"}},
+                    session=tx,
+                )
+                if consumed.modified_count != 1:
+                    raise _AuthTransitionAborted
             sessions = await self.store.sessions.find(
                 {"owner_id": user["_id"], **active_session(now)}, session=tx
             ).to_list()
@@ -561,6 +594,8 @@ class AuthService:
 
         try:
             return await self.store.transaction(migrate)
+        except _AuthTransitionAborted:
+            return None
         except DuplicateKeyError:
             return None
 
@@ -782,6 +817,8 @@ class AuthService:
             if purpose == "email_verification"
             else PASSWORD_RESET_STATE_LIFETIME
             if purpose == "password_reset_completion"
+            else FIREBASE_LEGACY_RECOVERY_LIFETIME
+            if purpose == "firebase_legacy_recovery"
             else PASSWORD_RESET_LIFETIME
         )
         token = raw_token or token_urlsafe(32)
@@ -987,71 +1024,67 @@ class AuthService:
                 {
                     "email_normalized": email,
                     "status": "active",
-                    "auth_provider": "firebase",
                 }
             )
-            state = token_urlsafe(32)
-            state_row = None
-            if user is not None:
-                _, state_row = self._new_auth_token(
-                    user, "password_reset_completion", now_utc(), raw_token=state
-                )
-                state_row["token_digest"] = self.tokens.digest(
-                    "password_reset_completion", state
-                )
-
-                async def issue_state(tx):
-                    current = await self.store.users.find_one(
-                        {
-                            "_id": user["_id"],
-                            "status": "active",
-                            "auth_provider": "firebase",
-                            "auth_version": user["auth_version"],
-                        },
-                        session=tx,
-                    )
-                    if current is None:
-                        return False
-                    await self.store.tokens.update_many(
-                        {
-                            "owner_id": user["_id"],
-                            "purpose": "password_reset_completion",
-                            "status": "pending",
-                        },
-                        {"$set": {"status": "revoked"}},
-                        session=tx,
-                    )
-                    await self.store.tokens.insert_one(state_row, session=tx)
-                    await self.store.audit(
-                        "password_reset_requested",
-                        correlation,
-                        owner=user["_id"],
-                        target=user["_id"],
-                        target_type="user",
-                        tx=tx,
-                    )
-                    return True
-
-                if not await self.store.transaction(issue_state):
-                    state_row = None
-            else:
+            if user is None:
                 await self.store.audit(
                     "password_reset_requested",
                     correlation,
                     outcome="success",
                     reason="no_account",
                 )
+                return None
+            state = token_urlsafe(32)
+            _, state_row = self._new_auth_token(
+                user, "password_reset_completion", now_utc(), raw_token=state
+            )
+
+            async def issue_state(tx):
+                current = await self.store.users.find_one(
+                    {
+                        "_id": user["_id"],
+                        "email_normalized": email,
+                        "status": "active",
+                        "auth_version": user["auth_version"],
+                    },
+                    session=tx,
+                )
+                if current is None:
+                    return False
+                await self.store.tokens.update_many(
+                    {
+                        "owner_id": user["_id"],
+                        "purpose": {
+                            "$in": ["password_reset_completion", "firebase_legacy_recovery"]
+                        },
+                        "status": "pending",
+                    },
+                    {"$set": {"status": "revoked"}},
+                    session=tx,
+                )
+                await self.store.tokens.insert_one(state_row, session=tx)
+                await self.store.audit(
+                    "password_reset_requested",
+                    correlation,
+                    owner=user["_id"],
+                    target=user["_id"],
+                    target_type="user",
+                    tx=tx,
+                )
+                return True
+
+            if not await self.store.transaction(issue_state):
+                return None
             try:
                 await self.firebase.send_password_reset(email, state, correlation)
             except ApiError as error:
-                if state_row is not None:
-                    await self.store.tokens.update_one(
-                        {
-                            "_id": state_row["_id"],
-                            "status": "pending",
-                        },
-                        {"$set": {"status": "revoked"}},
-                    )
+                await self.store.tokens.update_one(
+                    {
+                        "_id": state_row["_id"],
+                        "status": "pending",
+                    },
+                    {"$set": {"status": "revoked"}},
+                )
                 if error.status not in {401, 404}:
                     raise
                 await self.store.audit(
@@ -1255,33 +1288,38 @@ class AuthService:
                 {
                     "_id": token["owner_id"],
                     "status": "active",
-                    "auth_provider": "firebase",
-                    "firebase_uid": {"$exists": True},
                     "auth_version": token["auth_version"],
                 },
                 session=tx,
             )
             if user is None:
                 return None
-            consumed = await self.store.tokens.update_one(
-                {
-                    "_id": token["_id"],
-                    "token_digest": token_digest,
-                    "status": "pending",
-                    "expires_at": {"$gt": now},
-                },
-                {"$set": {"status": "consumed"}},
-                session=tx,
+            is_firebase_user = (
+                user.get("auth_provider") == "firebase" and bool(user.get("firebase_uid"))
             )
-            if consumed.modified_count != 1:
+            is_legacy_user = (
+                user.get("auth_provider", "local") == "local"
+                and "password_hash" in user
+                and not user.get("firebase_uid")
+            )
+            if not (is_firebase_user or is_legacy_user):
                 return None
+            user_filter = {
+                "_id": user["_id"],
+                "status": "active",
+                "auth_version": token["auth_version"],
+                "firebase_uid": user["firebase_uid"]
+                if is_firebase_user
+                else {"$exists": False},
+            }
+            if "auth_provider" in user:
+                user_filter["auth_provider"] = user["auth_provider"]
+            else:
+                user_filter["auth_provider"] = {"$exists": False}
+            if is_legacy_user:
+                user_filter["password_hash"] = user["password_hash"]
             updated = await self.store.users.find_one_and_update(
-                {
-                    "_id": user["_id"],
-                    "status": "active",
-                    "auth_provider": "firebase",
-                    "auth_version": token["auth_version"],
-                },
+                user_filter,
                 {
                     "$set": {
                         "auth_version": token["auth_version"] + 1,
@@ -1294,6 +1332,18 @@ class AuthService:
             )
             if updated is None:
                 return None
+            consumed = await self.store.tokens.update_one(
+                {
+                    "_id": token["_id"],
+                    "token_digest": token_digest,
+                    "status": "pending",
+                    "expires_at": {"$gt": now},
+                },
+                {"$set": {"status": "consumed"}},
+                session=tx,
+            )
+            if consumed.modified_count != 1:
+                raise _AuthTransitionAborted
             await self.store.tokens.update_many(
                 {
                     "owner_id": user["_id"],
@@ -1303,6 +1353,11 @@ class AuthService:
                 {"$set": {"status": "revoked"}},
                 session=tx,
             )
+            if is_legacy_user:
+                _, recovery_grant = self._new_auth_token(
+                    updated, "firebase_legacy_recovery", now
+                )
+                await self.store.tokens.insert_one(recovery_grant, session=tx)
             sessions = await self.store.sessions.find(
                 {"owner_id": user["_id"], **active_session(now)}, session=tx
             ).to_list()
@@ -1320,7 +1375,11 @@ class AuthService:
             )
             return True
 
-        if not await self.store.transaction(consume):
+        try:
+            completed = await self.store.transaction(consume)
+        except _AuthTransitionAborted:
+            completed = None
+        if not completed:
             raise ApiError(
                 404,
                 "password_reset_unavailable",

@@ -42,6 +42,7 @@ export default function App() {
       <Route path="contact-review/:id" element={<ContactReviewPage />} />
       <Route path="demo-inbox" element={<DemoInboxPage />} />
       <Route path="privacy" element={<Guidance kind="privacy" />} />
+      <Route path="terms" element={<Guidance kind="terms" />} />
       <Route path="help" element={<Guidance />} />
       <Route element={<AccountLayout />}>
         <Route path="login" element={<AccountForm key="login" />} />

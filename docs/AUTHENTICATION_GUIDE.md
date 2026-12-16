@@ -16,7 +16,7 @@ If a matching legacy TrustGate account exists, matching email alone does not lin
 
 ## Recover or change a password
 
-Use Forgot password. Firebase sends a password-reset link to its hosted action page, where the user chooses the new password. After following the continue link, TrustGate consumes a single-use local receipt and revokes all active TrustGate sessions. If the hosted page is closed before following continue, existing application sessions expire within the configured seven-day maximum; no Firebase Admin service credential is configured for per-request provider revocation checks.
+Use Forgot password. Firebase sends a password-reset link to its hosted action page, where the user chooses the new password. After following the continue link, TrustGate consumes a single-use local receipt and revokes all active TrustGate sessions. For a legacy local profile that is not yet mapped to Firebase, the return receipt also creates a 15-minute, single-use recovery grant. The next verified Firebase login or Google-link action must consume that grant transactionally while mapping the UID to the existing profile; matching email alone is not enough. If the hosted page is closed before following continue, existing application sessions expire within the configured seven-day maximum; no Firebase Admin service credential is configured for per-request provider revocation checks.
 
 A signed-in password account can change its Firebase password after confirming the current password. Google-only accounts do not have an application password to change. Sensitive operations require recent authentication. Firebase handles reset action-code expiration and replay; TrustGate never sees the code.
 

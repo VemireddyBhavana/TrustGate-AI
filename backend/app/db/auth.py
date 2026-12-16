@@ -126,6 +126,7 @@ VALIDATORS = {
                     "email_verification",
                     "password_reset",
                     "password_reset_completion",
+                    "firebase_legacy_recovery",
                 ]
             },
             "token_digest": DIGEST,
@@ -150,7 +151,11 @@ LEGACY_USER_VALIDATOR["$jsonSchema"]["required"] = [
 OLDER_USER_VALIDATOR = deepcopy(LEGACY_USER_VALIDATOR)
 OLDER_USER_VALIDATOR["$jsonSchema"]["properties"]["email_verified"] = {"enum": [False]}
 OLDER_USER_VALIDATOR["$jsonSchema"]["properties"].pop("security_alerts_enabled")
-LEGACY_AUTH_TOKEN_VALIDATOR = deepcopy(VALIDATORS["auth_tokens"])
+PRE_RECOVERY_AUTH_TOKEN_VALIDATOR = deepcopy(VALIDATORS["auth_tokens"])
+PRE_RECOVERY_AUTH_TOKEN_VALIDATOR["$jsonSchema"]["properties"]["purpose"]["enum"].remove(
+    "firebase_legacy_recovery"
+)
+LEGACY_AUTH_TOKEN_VALIDATOR = deepcopy(PRE_RECOVERY_AUTH_TOKEN_VALIDATOR)
 LEGACY_AUTH_TOKEN_VALIDATOR["$jsonSchema"]["properties"]["purpose"]["enum"].remove(
     "password_reset_completion"
 )
@@ -235,7 +240,10 @@ class AuthStore:
                     validator,
                     legacy=(LEGACY_USER_VALIDATOR, OLDER_USER_VALIDATOR)
                     if name == "users"
-                    else LEGACY_AUTH_TOKEN_VALIDATOR
+                    else (
+                        PRE_RECOVERY_AUTH_TOKEN_VALIDATOR,
+                        LEGACY_AUTH_TOKEN_VALIDATOR,
+                    )
                     if name == "auth_tokens"
                     else None,
                     migrate_legacy=name in {"users", "auth_tokens"},

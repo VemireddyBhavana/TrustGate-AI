@@ -80,7 +80,10 @@ export const reauthenticateWithGoogle = (idToken) => locked(() => request(
 ))
 export const exchangeGoogleIdentity = (idToken) => submitAnonymous('/auth/google', { idToken })
 export const migrateGoogleIdentity = (idToken, existingPassword) => submitAnonymous(
-  '/auth/google/migrate', { idToken, existingPassword },
+  '/auth/google/migrate', {
+    idToken,
+    ...(existingPassword ? { existingPassword } : {}),
+  },
 )
 export const verifyEmail = (code, firebase = false) => submitAnonymous(
   '/auth/email/verify', firebase ? { oobCode: code } : { token: code },

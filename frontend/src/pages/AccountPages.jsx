@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Eye, EyeOff, Fingerprint, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react'
+import { AudioLines, Eye, EyeOff, Fingerprint, Layers, LockKeyhole, MessageSquareText, ShieldCheck, UserRound, Video } from 'lucide-react'
 import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import useAccount from '../hooks/useAccount.js'
 import { completePasswordReset, protectedRequest, registerAccount } from '../services/auth.js'
@@ -22,7 +22,7 @@ function message(error, registration = false) {
   if (error?.status === 403 && error.message === 'email_unverified') {
     return 'Verify your email address before signing in. Check your inbox or request another verification email.'
   }
-  if (error?.code === 'account_linking_required') return 'This existing account needs a one-time ownership check. Enter its current TrustGate password to link Google and keep its records.'
+  if (error?.code === 'account_linking_required') return 'This existing account needs a one-time ownership check. Verify the current TrustGate password, or reset it by email before linking Google.'
   if (error?.status === 409) return 'Registration could not be completed. Try signing in or use a different email.'
   if (error?.status === 422) return registration
     ? 'Check your name, email address, and passphrase requirements.' : 'Check the email address and password format.'
@@ -43,7 +43,7 @@ export function googleMessage(error) {
   if (code === 'auth/network-request-failed') return 'Google sign-in could not reach Firebase. Check the network and try again.'
   if (code === 'auth/internal-error') return 'Firebase could not complete the Google sign-in callback. Check the Google OAuth redirect configuration.'
   if (code === 'auth/account-exists-with-different-credential') return 'This Google address already uses a password account. Enter that account’s password to link Google.'
-  if (code === 'account_linking_required') return 'An existing TrustGate profile matches this verified Google address. Enter its current TrustGate password once to link the accounts and keep its records.'
+  if (code === 'account_linking_required') return 'An existing TrustGate profile matches this verified Google address. Verify its current password, or reset it by email before linking Google.'
   if (code === 'firebase_identity_conflict') return 'This TrustGate account is linked to a different Firebase identity. Sign in with its original method or use account recovery.'
   if (error?.status === 401) return 'TrustGate AI could not verify the Google sign-in. Try again; if it repeats, report this error without sharing your token.'
   if (error?.status === 429) return error.retryAfter > 0
@@ -82,9 +82,11 @@ export function AccountForm({ registration = false }) {
   const [pendingGoogleToken, setPendingGoogleToken] = useState('')
   const [linkEmail, setLinkEmail] = useState(location.state?.email ?? '')
   const [resetFeedback, setResetFeedback] = useState('')
+  const [resetRetryable, setResetRetryable] = useState(false)
   const resetState = useRef('')
   const resetStarted = useRef(false)
   const linkingGoogle = Boolean(pendingGoogleCredential || pendingGoogleToken)
+  const resetRecoveryAvailable = Boolean(location.state?.passwordChanged && linkingGoogle)
   const hasResetCallback = new URLSearchParams(location.search).get('passwordReset') === '1'
 
   useEffect(() => {
@@ -101,13 +103,19 @@ export function AccountForm({ registration = false }) {
     try {
       await completePasswordReset(resetState.current)
       resetState.current = ''
+      setResetRetryable(false)
       await account.restore()
       setResetFeedback('Password reset completed. Existing TrustGate AI sessions were signed out. Sign in with your new password.')
       navigate('/login', { replace: true, state: { passwordChanged: true } })
     } catch (error) {
-      setResetFeedback(error?.status === 404
-        ? 'This session update receipt is invalid, expired, or already used. Sign in again and check your account security.'
-        : 'The password reset page returned, but TrustGate AI could not close the existing sessions. Retry the security update before continuing.')
+      if (error?.status === 404) {
+        resetState.current = ''
+        setResetRetryable(false)
+        setResetFeedback('This password-reset link is invalid, expired, or already used. Request a new reset email and use the latest link.')
+        return
+      }
+      setResetRetryable(true)
+      setResetFeedback('TrustGate could not complete the session security update. Retry when the service is available.')
     }
   }, [account, navigate])
 
@@ -118,6 +126,7 @@ export function AccountForm({ registration = false }) {
     window.history.replaceState(window.history.state, '', location.pathname)
     if (!resetState.current) {
       setResetFeedback('Firebase returned without a session update receipt. Sign in again to refresh this browser session.')
+      setResetRetryable(false)
       return
     }
     void finishPasswordReset()
@@ -131,7 +140,17 @@ export function AccountForm({ registration = false }) {
     setFeedback('')
     const data = new FormData(event.currentTarget)
     const payload = { email: data.get('email'), password: data.get('password') }
+    const confirmPassword = data.get('confirmPassword')
     event.currentTarget.elements.password.value = ''
+    if (event.currentTarget.elements.confirmPassword) {
+      event.currentTarget.elements.confirmPassword.value = ''
+    }
+    if (registration && !linkingGoogle && payload.password !== confirmPassword) {
+      setFeedback('The passphrases do not match.')
+      submitting.current = false
+      setBusy(false)
+      return
+    }
     try {
       if (linkingGoogle) {
         if (pendingGoogleCredential) {
@@ -146,10 +165,16 @@ export function AccountForm({ registration = false }) {
             if (error?.code !== 'account_linking_required') throw error
             setPendingGoogleCredential(null)
             setPendingGoogleToken(linked.idToken)
-            await account.migrateGoogle(linked.idToken, payload.password)
+            await account.migrateGoogle(
+              linked.idToken,
+              resetRecoveryAvailable ? undefined : payload.password,
+            )
           }
         } else {
-          await account.migrateGoogle(pendingGoogleToken, payload.password)
+          await account.migrateGoogle(
+            pendingGoogleToken,
+            resetRecoveryAvailable ? undefined : payload.password,
+          )
         }
         setPendingGoogleCredential(null)
         setPendingGoogleToken('')
@@ -215,17 +240,25 @@ export function AccountForm({ registration = false }) {
   return (
     <main className="auth-page">
       <aside className="auth-cover" aria-label="TrustGate AI">
-        <Brand /><ShieldVisual compact />
-        <h2>Take a moment to verify.</h2>
-        <p>Review suspicious messages, recordings, and simulated payment requests in one private account.</p>
+        <Brand />
+        <h2>Stop Fraud Before Money Is <span className="brand-ai">Transferred.</span></h2>
+        <p>An AI-powered cybersecurity platform that analyzes messages, calls, videos and payments to keep you and your money safe.</p>
+        <ShieldVisual compact />
+        <div className="auth-cover-features" aria-label="Platform capabilities">
+          <span><MessageSquareText size={18} aria-hidden="true" />Message Fraud Check</span>
+          <span><AudioLines size={18} aria-hidden="true" />Audio Analysis</span>
+          <span><Video size={18} aria-hidden="true" />Video Verification</span>
+          <span><Layers size={18} aria-hidden="true" />Financial Risk Assessment</span>
+        </div>
       </aside>
       <div className="auth-main">
         <div className="auth-mobile-brand"><Brand /></div>
     <section className="account-panel" aria-labelledby="account-title">
       <span className="tile-icon"><LockKeyhole size={24} aria-hidden="true" /></span>
-      <h1 id="account-title">{linkingGoogle ? 'Link your Google account' : registration ? 'Create a demo account' : 'Sign in'}</h1>
+      <h1 id="account-title">{linkingGoogle ? 'Link your Google account' : registration ? 'Create an account' : 'Welcome back'}</h1>
+      {!linkingGoogle && !registration && <p className="account-help">Sign in to your TrustGate AI account</p>}
       {resetFeedback && <p role={resetState.current ? 'alert' : 'status'}>{resetFeedback}</p>}
-      {resetState.current && <button className="retry-button" type="button" onClick={() => void finishPasswordReset()}>Retry session security update</button>}
+      {resetRetryable && resetState.current && <button className="retry-button" type="button" onClick={() => void finishPasswordReset()}>Retry session security update</button>}
       {!registration && new URLSearchParams(location.search).get('emailVerified') === '1' && <p role="status">Email verified by Firebase. You can sign in now.</p>}
       {!registration && location.state?.passwordChanged && <p role="status">
         Password changed. All TrustGate AI sessions were signed out.
@@ -240,14 +273,27 @@ export function AccountForm({ registration = false }) {
       <form className="account-form" onSubmit={submit}>
         {registration && !linkingGoogle && <label>Display name<input name="displayName" autoComplete="name" required maxLength={80} /></label>}
         <label>{linkingGoogle ? 'Google account email' : 'Email address'}<input name="email" type="email" autoComplete="username" required maxLength={254} value={linkingGoogle ? linkEmail : undefined} defaultValue={!linkingGoogle ? (!registration ? location.state?.email ?? '' : undefined) : undefined} readOnly={linkingGoogle} /></label>
-        {linkingGoogle && <p className="account-help">This is a one-time link. Your existing incidents and financial records stay on the same TrustGate profile. If you cannot access this password, use Forgot password before restarting Google sign-in.</p>}
+        {linkingGoogle && <p className="account-help">This is a one-time link. Your existing incidents and financial records stay on the same TrustGate profile. {resetRecoveryAvailable ? 'Because you just completed the email reset, the verified reset receipt can authorize this link.' : 'If you cannot access this password, use Forgot password before restarting Google sign-in.'}</p>}
         {registration && !linkingGoogle && <p className="account-help">Firebase sends a verification link to an address you control. Sign-in requires a verified address.</p>}
-        <label htmlFor="account-password">{linkingGoogle ? 'Existing account password' : 'Password'}</label>
-        <div className="password-control">
-          <input id="account-password" name="password" type={visible ? 'text' : 'password'} autoComplete={registration && !linkingGoogle ? 'new-password' : 'current-password'} required minLength={registration && !linkingGoogle ? 15 : 1} maxLength={128} />
-          <button type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible((value) => !value)}>{visible ? <EyeOff size={19} /> : <Eye size={19} />}</button>
-        </div>
-        {registration && !linkingGoogle && <p className="account-help">Use at least 15 characters. Longer passphrases are welcome.</p>}
+        {!(linkingGoogle && resetRecoveryAvailable && !pendingGoogleCredential) && <>
+          <label htmlFor="account-password">{linkingGoogle ? resetRecoveryAvailable ? 'New Firebase password' : 'Existing account password' : 'Password'}</label>
+          <div className="password-control">
+            <input id="account-password" name="password" type={visible ? 'text' : 'password'} autoComplete={registration && !linkingGoogle ? 'new-password' : 'current-password'} required={!resetRecoveryAvailable || Boolean(pendingGoogleCredential)} minLength={registration && !linkingGoogle ? 15 : 1} maxLength={128} />
+            <button type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible((value) => !value)}>{visible ? <EyeOff size={19} /> : <Eye size={19} />}</button>
+          </div>
+        </>}
+        {registration && !linkingGoogle && <>
+          <label htmlFor="account-confirm-password">Confirm password</label>
+          <input id="account-confirm-password" name="confirmPassword" type={visible ? 'text' : 'password'} autoComplete="new-password" required minLength={15} maxLength={128} />
+          <p className="account-help">Use at least 15 characters. Longer passphrases are welcome.</p>
+          <label className="consent-check">
+            <input name="acceptTerms" type="checkbox" required />
+            <span>I acknowledge the <Link to="/privacy">Privacy Policy</Link> and <Link to="/terms">Terms &amp; Limitations</Link> (educational demo only).</span>
+          </label>
+        </>}
+        {(!registration || linkingGoogle) && <div className="account-links">
+          <Link to="/forgot-password" state={{ email: linkEmail || location.state?.email }}>Forgot password?</Link>
+        </div>}
         <button type="submit" className="retry-button" disabled={busy} aria-busy={busy}>{busy && <span className="spinner" aria-hidden="true" />}{busy ? 'Please wait…' : linkingGoogle ? 'Verify and link Google' : registration ? 'Create account' : 'Sign in'}</button>
       </form>
       {!linkingGoogle && <>
@@ -259,11 +305,8 @@ export function AccountForm({ registration = false }) {
       </>}
       {linkingGoogle && <button className="retry-button" type="button" disabled={busy} onClick={() => { setPendingGoogleCredential(null); setPendingGoogleToken(''); setLinkEmail(''); setFeedback(''); void clearFirebaseClientSession() }}>Cancel Google linking</button>}
       {googleProblem && <p className="account-help" role="status">{googleProblem}</p>}
-      {!linkingGoogle && <p><Link to={registration ? '/login' : '/register'}>{registration ? 'Sign in instead' : 'Create an account'}</Link></p>}
-      {(!registration || linkingGoogle) && <div className="account-links">
-        <Link to="/forgot-password" state={{ email: linkEmail || location.state?.email }}>Forgot password?</Link>
-        {!registration && <Link to="/resend-verification" state={{ email: location.state?.email }}>Resend verification email</Link>}
-      </div>}
+      {!linkingGoogle && <p>{registration ? 'Already have an account? ' : "Don't have an account? "}<Link to={registration ? '/login' : '/register'}>{registration ? 'Sign in instead' : 'Sign up'}</Link></p>}
+      {!linkingGoogle && <div className="account-security-note"><ShieldCheck size={18} aria-hidden="true" /><span>Your data is encrypted and protected with industry-standard security.</span></div>}
     </section>
       </div>
     </main>
